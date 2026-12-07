@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ client_name }} — {{ edition_date }}</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #f4f6fa;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #1a1f36;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 780px;
+      margin: 20px auto;
+      background-color: #ffffff;
+      border: 1px solid #dce1eb;
+    }
+    .header {
+      background-color: #000066;
+      color: #ffffff;
+      padding: 20px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header-text h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .header-text p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: #d6dcf5;
+    }
+    .header-logo img {
+      height: 58px;
+      width: 58px;
+      border-radius: 50%;
+      background: #ffffff;
+      padding: 2px;
+    }
+    .content {
+      padding: 24px 28px;
+    }
+    .editorial-box {
+      border-left: 4px solid #000066;
+      background-color: #f8f9fc;
+      padding: 14px 18px;
+      margin-bottom: 24px;
+    }
+    .editorial-title {
+      color: #000066;
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      text-decoration: underline;
+      margin: 0 0 8px 0;
+    }
+    .section-banner {
+      background-color: #e2e5ec;
+      border: 2px solid #000066;
+      color: #000066;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 8px 12px;
+      margin: 26px 0 18px 0;
+      letter-spacing: 0.5px;
+    }
+    .article-card {
+      display: flex;
+      gap: 16px;
+      padding-bottom: 18px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid #d8dee9;
+    }
+    .article-thumb img {
+      width: 130px;
+      height: 92px;
+      object-fit: cover;
+      border: 1px solid #d0d7e2;
+      flex-shrink: 0;
+    }
+    .article-body {
+      flex: 1;
+    }
+    .article-title {
+      font-size: 15px;
+      font-weight: 700;
+      text-transform: uppercase;
+      text-decoration: underline;
+      color: #111827;
+      margin: 0 0 6px 0;
+    }
+    .article-meta {
+      font-size: 12px;
+      color: #4b5563;
+      margin-bottom: 8px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 4px;
+      margin-right: 4px;
+    }
+    .badge-pos { background: #dcfce7; color: #166534; }
+    .badge-neu { background: #e5e7eb; color: #374151; }
+    .badge-crit { background: #fee2e2; color: #991b1b; }
+    .badge-kw { background: #fef08a; color: #713f12; }
+    .badge-pw { background: #ffedd5; color: #9a3412; }
+    .article-summary {
+      font-size: 13.5px;
+      margin: 0 0 8px 0;
+      color: #1f2937;
+    }
+    .read-more {
+      font-size: 13px;
+      font-weight: 700;
+      color: #000066;
+      text-decoration: underline;
+    }
+    .footer {
+      background-color: #f4f6fa;
+      border-top: 2px solid #000066;
+      padding: 18px 28px;
+      text-align: center;
+      font-size: 12px;
+      color: #4b5563;
+    }
+    @media (max-width: 600px) {
+      .article-card { flex-direction: column; }
+      .article-thumb img { width: 100%; height: auto; }
+      .header { flex-direction: column; text-align: center; gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-text">
+        <h1>{{ client_name }}</h1>
+        <p>MEDUSA® News — {{ edition_date }} • {{ selected_count }} article(s)</p>
+      </div>
+      {% if logo_b64 %}
+      <div class="header-logo">
+        <img src="data:image/png;base64,{{ logo_b64 }}" alt="AureXus Medusa">
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="content">
+      <div class="editorial-box">
+        <div class="editorial-title">{% if lang == 'fr' %}Éditorial &amp; Synthèse{% else %}Editorial{% endif %}</div>
+        <p style="margin:0; font-size:13.5px;">{{ editorial }}</p>
+      </div>
+
+      {% for section_name, items in grouped_sections.items() %}
+      <div class="section-banner">{{ section_name }}</div>
+      {% for art in items %}
+      <div class="article-card">
+        {% if art.image_url %}
+        <div class="article-thumb">
+          <img src="{{ art.image_url }}" alt="thumbnail">
+        </div>
+        {% endif %}
+        <div class="article-body">
+          <div class="article-title">{{ art.title }}</div>
+          <div class="article-meta">
+            <strong>{{ art.source }}</strong>
+            {% if art.published_at %} • {{ art.published_at[:16] }}{% endif %}
+            • {{ art.media_type }}
+            {% if art.sentiment == 'Positif' %}
+              <span class="badge badge-pos">Positif</span>
+            {% elif art.sentiment == 'Critique' %}
+              <span class="badge badge-crit">Critique</span>
+            {% else %}
+              <span class="badge badge-neu">Neutre</span>
+            {% endif %}
+            {% if art.paywalled %}
+              <span class="badge badge-pw">Abonnés / Paywall</span>
+            {% endif %}
+            {% for kw in art.matched_keywords[:3] %}
+              <span class="badge badge-kw">{{ kw }}</span>
+            {% endfor %}
+          </div>
+          <p class="article-summary">{{ art.highlighted_summary | safe }}</p>
+          <a class="read-more" href="{{ art.url }}" target="_blank" rel="noopener noreferrer">
+            {% if lang == 'fr' %}Lire l'article{% else %}Read more{% endif %}
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+      {% endfor %}
+    </div>
+
+    <div class="footer">
+      <strong>© 2026 AureXus — MEDUSA® News</strong><br>
+      AureXus, 11 Rue de l'Artisanat, 49130 Sainte-Gemmes-sur-Loire, France
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,1 @@
+"""Medusa News core package."""

@@ -1,0 +1,174 @@
+clients:
+  isere_ad38_daily:
+    name: "Département de l'Isère (AD38) — Panorama Quotidien"
+    language: "fr"
+    schedule: "Lun–Ven, 06:30–07:45"
+    recipients: 10
+    target_volume:
+      avg: 15
+      max: 20
+    requires_validation: true
+    template_style: "cctp_panorama"
+    keywords:
+      - "Département de l'Isère"
+      - "Conseil départemental de l'Isère"
+      - "Isère"
+      - "Grenoble"
+    exclude_patterns:
+      - "simple mention d'agenda"
+    sections:
+      - "Aménagement du territoire"
+      - "Solidarités et Education"
+      - "Culture et Patrimoine"
+      - "Politique nationale"
+    google_news_queries:
+      - '"Département de l''Isère"'
+      - '"Conseil départemental de l''Isère"'
+      - '"Isère" (routes OR collège OR solidarité OR patrimoine)'
+    rss_feeds:
+      - name: "France Bleu Isère / Ici Isère"
+        url: "https://www.francebleu.fr/rss/isere/a-la-une.xml"
+        media_type: "radio"
+        source_scope: "régionale"
+      - name: "Place Gre'net"
+        url: "https://www.placegrenet.fr/feed/"
+        media_type: "web"
+        source_scope: "régionale"
+
+  isere_ad38_culture:
+    name: "Département de l'Isère (AD38) — Supplément Culture & Patrimoine"
+    language: "fr"
+    schedule: "Mercredi, 06:30–08:30"
+    recipients: 60
+    target_volume:
+      avg: 30
+      max: 50
+    requires_validation: false
+    template_style: "cctp_culture"
+    keywords:
+      - "Archives départementales de l'Isère"
+      - "Médiathèque départementale de l'Isère"
+      - "Domaine de Vizille"
+      - "Musée de la Révolution française"
+      - "Musée de l'Ancien Evêché"
+      - "Musée Arcabas"
+      - "Musée archéologique Saint-Laurent"
+      - "Maison Bergès"
+      - "Musée Champollion"
+      - "Musée dauphinois"
+      - "Musée Hébert"
+      - "Musée Hector Berlioz"
+      - "Musée de la Résistance et de la Déportation de l'Isère"
+      - "Musée d'Histoire de Vienne"
+      - "Musée de Saint-Antoine-l'Abbaye"
+      - "Palais du parlement du Dauphiné"
+      - "Alpes Ishere"
+      - "Festival Berlioz"
+    exclude_patterns:
+      - "agenda"
+      - "horaires d'ouverture"
+    sections:
+      - "Archives départementales"
+      - "Lecture publique"
+      - "Musées départementaux"
+      - "Patrimoine"
+      - "Palais du parlement du Dauphiné"
+      - "AIDA"
+      - "Vie culturelle"
+    google_news_queries:
+      - '"Musée dauphinois" OR "Domaine de Vizille" OR "Musée Champollion"'
+      - '"Archives départementales" "Isère" OR "Médiathèque départementale"'
+      - '"Patrimoine" "Isère" OR "Palais du parlement du Dauphiné"'
+    rss_feeds:
+      - name: "Place Gre'net Culture"
+        url: "https://www.placegrenet.fr/category/culture/feed/"
+        media_type: "web"
+        source_scope: "régionale"
+
+  archimag_brand:
+    name: "Archimag — Veille AureXus & Médusa"
+    language: "fr"
+    schedule: "Mensuel"
+    recipients: 5
+    target_volume:
+      avg: 10
+      max: 25
+    requires_validation: false
+    template_style: "lpna"
+    keywords:
+      - "AureXus"
+      - "Aurexus"
+      - "Medusa"
+      - "Médusa"
+      - "Archimag"
+      - "numérisation patrimoine"
+      - "catalogage"
+    sections:
+      - "Mentions AureXus & Médusa"
+      - "Actualités Archimag & Bibliothèques"
+      - "Veille Concurrentielle & IA"
+    google_news_queries:
+      - '"AureXus" OR "Aurexus"'
+      - 'site:archimag.com "AureXus" OR "Medusa" OR "numérisation"'
+      - '"Archimag" (bibliothèque OR archives OR IA)'
+    rss_feeds:
+      - name: "Archimag"
+        url: "https://www.archimag.com/rss.xml"
+        media_type: "presse"
+        source_scope: "nationale"
+
+  champagne_pilot:
+    name: "Champagne — Pilote Luxe & Marque"
+    language: "fr"
+    schedule: "Quotidien (Pilote)"
+    recipients: 5
+    target_volume:
+      avg: 10
+      max: 20
+    requires_validation: false
+    template_style: "dircom_4blocks"
+    keywords:
+      - "Champagne"
+      - "Maison de Champagne"
+      - "Comité Champagne"
+      - "vendanges Champagne"
+      - "luxe"
+    sections:
+      - "Bloc Client"
+      - "Bloc Concurrents"
+      - "Bloc Secteur & Tendances"
+      - "Bloc Citations IA / GEO"
+    google_news_queries:
+      - '"Maison de Champagne" OR "Comité Champagne"'
+      - '"Champagne" (export OR luxe OR vendanges)'
+    rss_feeds: []
+
+  aurexus_lpna:
+    name: "AureXus LPNA — Petite News from AureXus"
+    language: "en"
+    schedule: "Bi-monthly"
+    recipients: 5000
+    target_volume:
+      avg: 12
+      max: 20
+    requires_validation: true
+    template_style: "lpna"
+    keywords:
+      - "digital heritage"
+      - "archives"
+      - "libraries"
+      - "museums"
+      - "AI OCR"
+      - "handwritten text recognition"
+      - "IIIF"
+      - "cataloguing"
+    sections:
+      - "MARKET NEWS"
+      - "INNOVATIONS TO WATCH"
+      - "FAIRS, CONFERENCES AND EVENTS"
+      - "CRITICAL WATCH"
+    google_news_queries:
+      - '"digital heritage" OR "archival" AI OCR'
+      - '"libraries" "archives" "artificial intelligence" digitisation'
+      - '"FranceArchives" OR "BnF" OR "Gallica" OR "ABES"'
+    rss_feeds: []
