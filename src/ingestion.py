@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import html
 import re
@@ -57,10 +59,32 @@ def _detect_paywall(text: str, status_code: int | None = None) -> bool:
     return False
 
 
+def _is_within_window(published_str: str, time_window: str) -> bool:
+    """Return True if article date falls within time_window ('1d', '7d', '30d', 'all')."""
+    if time_window == "all" or not published_str:
+        return True
+    days_map = {"1d": 1, "7d": 7, "30d": 30}
+    days = days_map.get(time_window)
+    if not days:
+        return True
+    try:
+        dt = parsedate_to_datetime(published_str)
+    except Exception:
+        try:
+            dt = datetime.fromisoformat(published_str.replace("Z", "+00:00"))
+        except Exception:
+            return True
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    return dt >= cutoff
+
+
 def fetch_google_news_rss(
     query: str,
     language: str = "fr",
     max_items: int = 12,
+    time_window: str = "7d",
 ) -> tuple[list[Article], list[Anomaly]]:
     """Discover news articles via Google News RSS for a query."""
     articles: list[Article] = []
@@ -71,7 +95,11 @@ def fetch_google_news_rss(
     else:
         locale_params = "hl=en-US&gl=US&ceid=US:en"
 
-    rss_url = f"https://news.google.com/rss/search?q={quote_plus(query)}&{locale_params}"
+    effective_query = query.strip()
+    if time_window in ("1d", "7d", "30d") and "when:" not in effective_query.lower():
+        effective_query = f"{effective_query} when:{time_window}"
+
+    rss_url = f"https://news.google.com/rss/search?q={quote_plus(effective_query)}&{locale_params}"
     try:
         resp = requests.get(rss_url, headers={"User-Agent": USER_AGENT}, timeout=12)
         resp.raise_for_status()
@@ -365,6 +393,7 @@ def run_ingestion(
     max_per_source: int = 10,
     extract_full_text: bool = True,
     use_gdelt: bool = False,
+    time_window: str = "7d",
 ) -> IngestionResult:
     """Run full discovery and extraction pipeline for a client configuration."""
     language = client_cfg.get("language", "fr")
@@ -372,19 +401,24 @@ def run_ingestion(
     anomalies: list[Anomaly] = []
 
     for query in client_cfg.get("google_news_queries", []):
-        found, errs = fetch_google_news_rss(query, language=language, max_items=max_per_source)
+        found, errs = fetch_google_news_rss(
+            query,
+            language=language,
+            max_items=max_per_source,
+            time_window=time_window,
+        )
         raw_articles.extend(found)
         anomalies.extend(errs)
 
     for feed_cfg in client_cfg.get("rss_feeds", []):
         found, errs = fetch_rss_feed(feed_cfg, max_items=max_per_source)
-        raw_articles.extend(found)
+        raw_articles.extend(a for a in found if _is_within_window(a.published_at, time_window))
         anomalies.extend(errs)
 
     if use_gdelt:
         for query in client_cfg.get("google_news_queries", [])[:1]:
             found, errs = fetch_gdelt_articles(query, language=language, max_items=max_per_source)
-            raw_articles.extend(found)
+            raw_articles.extend(a for a in found if _is_within_window(a.published_at, time_window))
             anomalies.extend(errs)
 
     # Deduplicate raw URLs before downloading full pages

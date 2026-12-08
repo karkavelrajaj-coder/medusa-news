@@ -55,9 +55,15 @@ def deduplicate_articles(
 
 
 def match_keywords(article: Article, keywords: list[str]) -> list[str]:
-    """Return list of configured keywords found in title, snippet, or full text."""
+    """Return list of unique configured keywords found in title, snippet, or full text."""
     haystack = f"{article.title} {article.summary_snippet} {article.full_text}".lower()
-    matched = [kw for kw in keywords if kw.lower() in haystack]
+    seen: set[str] = set()
+    matched: list[str] = []
+    for kw in keywords:
+        low = kw.lower()
+        if low not in seen and low in haystack:
+            seen.add(low)
+            matched.append(kw)
     return matched
 
 

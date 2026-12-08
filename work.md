@@ -108,18 +108,18 @@ Tested live on **Département de l'Isère (AD38) — Panorama Quotidien**:
 
 ## 9. Step-by-Step Guide: Upload to GitHub (Drag & Drop) & Deploy on `streamlit.io`
 
-### Part A — Prepare & Upload Files to GitHub (Drag & Drop)
-1. Go to **[github.com](https://github.com)** and click **New repository** (e.g., name it `medusa-news`, set to **Private** recommended so internal docs stay private, and click **Create repository**).
-2. Click **"uploading an existing file"** on the empty repo page.
-3. Open `E:\MEDUSA_NEWS` on your computer and **drag & drop ONLY these project files/folders** into GitHub:
-   - **Files:** `app.py`, `requirements.txt`, `README.md`, `.gitignore`, `.env.example` *(optional: `news_research.md`, `workflow.md`, `work.md`)*
-   - **Folders:** `src/`, `config/`, `templates/`, `assets/`
-4. **DO NOT upload these:**
+### Part A — Prepare & Upload All Files to GitHub (Drag & Drop Checklist)
+1. Go to **[github.com](https://github.com)** (e.g., `karkavelrajaj-coder/medusa-news`) → click **Add file → Upload files** (or **"uploading an existing file"** on a new repo).
+2. Open `E:\MEDUSA_NEWS` in File Explorer, hold **`Ctrl`**, and select **ONLY these items** to drag & drop:
+   - **Folders (4):** `assets`, `config`, `src`, `templates`
+   - **Files (7–8):** `app.py`, `requirements.txt`, `README.md`, `.gitignore`, `.env.example`, `work.md`, `workflow.md` *(optional: `news_research.md`)*
+3. **DO NOT select or upload these:**
    - ❌ `venv/` *(very large; `streamlit.io` installs packages automatically from `requirements.txt`)*
    - ❌ `.env` or `.streamlit/secrets.toml` *(contains private API keys)*
    - ❌ `__pycache__/`
    - ❌ Internal RFP PDFs/Excel (`NOTE MEDUSA NEWS  AD38 2611.pdf`, `CCTP.pdf`, `BPU.xlsx`, `Sample_News_Mail.pdf`) if the repository is Public.
-5. **Important Tip for `.streamlit/config.toml`:** Windows/GitHub drag-and-drop sometimes skips folders starting with a dot (`.streamlit`). After committing your files, click **Add file → Create new file** on GitHub, type `.streamlit/config.toml` as the filename, paste your theme from [`.streamlit/config.toml`](file:///e:/MEDUSA_NEWS/.streamlit/config.toml), and click **Commit changes**.
+4. Click **Commit changes** (GitHub automatically overwrites older versions with your latest files).
+5. **Check `.streamlit/config.toml`:** On a brand-new repo, Windows/GitHub drag-and-drop sometimes skips dot-folders (`.streamlit`). If `.streamlit` is missing after commit, click **Add file → Create new file**, type `.streamlit/config.toml`, paste the contents of [`.streamlit/config.toml`](file:///e:/MEDUSA_NEWS/.streamlit/config.toml), and click **Commit changes**. (For future updates, if `.streamlit` is already in GitHub, no need to recreate it.)
 
 ### Part B — Link GitHub Repo to Streamlit Community Cloud (`streamlit.io`)
 1. Go to **[share.streamlit.io](https://share.streamlit.io/)** and sign in with your **GitHub** account.
@@ -135,3 +135,62 @@ Tested live on **Département de l'Isère (AD38) — Panorama Quotidien**:
    ```
    *(If left empty, **Fine-tuned Kimi** works immediately with zero keys!)*
 5. Click **Deploy!** — wait ~2–3 minutes while `streamlit.io` installs `requirements.txt`, and your live **MEDUSA® News** URL will be ready to share with your CEO.
+
+---
+
+## 10. Client Profiles Explained & Website Coverage Matrix
+
+Each of the 5 profiles in [`config/clients.yaml`](file:///e:/MEDUSA_NEWS/config/clients.yaml) serves a distinct business purpose requested either by the **Isère client (`CCTP.pdf`)** or by the **CEO (`NOTE MEDUSA NEWS  AD38 2611.pdf`)**:
+
+### Why There Are 5 Profiles (Plain-Language Breakdown)
+1. **Département de l'Isère — Daily (*Panorama Quotidien*)**
+   - **Who it's for:** Isère client's main management & elected officials (10 recipients).
+   - **Purpose:** Sent **every weekday morning (Mon–Fri)** covering general regional news (roads, schools, social services, politics, culture).
+2. **Département de l'Isère — Culture & Heritage (*Supplément Culture & Patrimoine*)**
+   - **Who it's for:** Isère's **Culture & Heritage department** (60 recipients).
+   - **Purpose:** Sent **once a week (Wednesdays)** focusing specifically on their **13 departmental museums, archives, and libraries** (mandated as a separate deliverable in `CCTP.pdf`).
+3. **Archimag — AureXus & Médusa**
+   - **Who it's for:** **AureXus internally / CEO**.
+   - **Purpose:** Monthly check of **Archimag** magazine for any mentions of **AureXus** or **Medusa**.
+4. **Champagne — Luxe Pilot**
+   - **Who it's for:** **Future luxury/brand client demo**.
+   - **Purpose:** Proves Medusa News can also serve luxury, fashion, and Champagne brands—not only public-sector clients.
+5. **AureXus LPNA (*Petite News from AureXus*)**
+   - **Who it's for:** **AureXus's 5,000 newsletter subscribers** (`Sample_News_Mail.pdf`).
+   - **Purpose:** Automates AureXus's own bi-monthly English newsletter on digital heritage, libraries, archives, museums, and AI.
+
+> **In short:** **#1 & #2** = Isère RFP client | **#3 & #5** = AureXus internal use | **#4** = New business demo (Luxury/Champagne).
+
+### Which Websites Each Profile Searches
+
+| Profile | Searches `ledauphine.com`? | Searches `francebleu.fr/isere`? | Searches `archimag.com`? | How It Happens |
+| :--- | :---: | :---: | :---: | :--- |
+| **1. Département de l'Isère — Daily** | **Yes** *(via Google News)* | **Yes** *(Direct RSS + Google News)* | ❌ No | Queries Google News across **all French press** (which automatically includes *Le Dauphiné Libéré*) **+** reads `francebleu.fr/isere` and `placegrenet.fr` directly. |
+| **2. Département de l'Isère — Culture** | **Yes** *(via Google News)* | **Yes** *(via Google News)* | ❌ No | Queries Google News for the 13 Isère museums, archives & heritage **+** reads `placegrenet.fr/category/culture` directly. |
+| **3. Archimag — AureXus & Médusa** | ❌ No | ❌ No | **Yes** *(Direct RSS + `site:archimag.com`)* | Reads `archimag.com/rss.xml` directly **+** runs `site:archimag.com` and `"AureXus"` searches on Google News. |
+| **4. Champagne — Luxe Pilot** | ❌ Not targeted | ❌ Not targeted | ❌ No | Queries Google News across **all French press** for `"Maison de Champagne"`, `"Comité Champagne"`, and luxury/export news. |
+| **5. AureXus LPNA** | ❌ No | ❌ No | ❌ No | Queries Google News in **English** for digital heritage, libraries, archives, AI OCR, BnF, Gallica, and ABES. |
+
+---
+
+## 11. Client-Specific & Product-Specific Keyword Strategy
+
+To ensure **MEDUSA® News** captures only genuine mentions of each client organization, its products, and its institutions (filtering out generic noise and old historical articles), each profile uses targeted entity keywords plus a Google News recency window (`when:7d` or `when:30d`):
+
+1. **Département de l'Isère (AD38) — Daily (`when:7d`)**
+   - **Organization Names:** `"Département de l'Isère"`, `"Conseil départemental de l'Isère"`, `"Isère le Département"`, `"Jean-Pierre Barbier"`
+   - **Programs & Brands:** `"Alpes Ishere"`, `"Médiathèque départementale de l'Isère"`, `"Archives départementales de l'Isère"`, `"collèges Isère"`
+2. **Département de l'Isère (AD38) — Culture & Heritage (`when:7d`)**
+   - **13 Named Museums & Sites:** `"Domaine de Vizille"`, `"Musée de la Révolution française"`, `"Musée dauphinois"`, `"Musée Champollion"`, `"Musée Hector Berlioz"`, `"Musée de la Résistance et de la Déportation de l'Isère"`, `"Musée d'Histoire de Vienne"`, `"Musée de Saint-Antoine-l'Abbaye"`, `"Maison Bergès"`, `"Musée Arcabas"`, `"Musée de l'Ancien Evêché"`, `"Musée Hébert"`, `"Musée archéologique Saint-Laurent"`
+   - **Institutions & Events:** `"Archives départementales de l'Isère"`, `"Médiathèque départementale de l'Isère"`, `"Palais du parlement du Dauphiné"`, `"Festival Berlioz"`, `"Alpes Ishere"`, `"AIDA Isère"`
+3. **Archimag — AureXus & Médusa (`when:30d`)**
+   - **Company & Product Names Only:** `"AureXus"`, `"Aurexus"`, `"MEDUSA" "AureXus"`, `"Médusa" "AureXus"`, `site:archimag.com "AureXus" OR "Medusa" OR "Médusa"`
+   - *Note:* Direct RSS (`archimag.com/rss.xml`) is still scanned, and only articles mentioning AureXus or Medusa are selected.
+4. **Champagne — Luxe Pilot (`when:7d`)**
+   - **Industry & Brand Names:** `"Comité Champagne"`, `"Maison de Champagne"`, `"Moët & Chandon"`, `"Veuve Clicquot"`, `"Dom Pérignon"`, `"Taittinger"`, `"Krug"`, `"Ruinart"`
+5. **AureXus LPNA (`when:30d`)**
+   - **Heritage & AI Topics:** `"FranceArchives"`, `"Gallica" BnF`, `"ABES" Calames`, `"IIIF" archives OR museum`, `"handwritten text recognition" archives`, `"AI" "cultural heritage" OR "digital heritage"`, `"library" "digitisation" AI`
+
+**Recommended UI Defaults:**
+- Default **"Show selected only"** to `True` in Tab 1 (*Curation & Validation*) so editors immediately see relevant articles.
+- Include `when:7d` / `when:30d` in Google News queries so only recent press coverage is returned.

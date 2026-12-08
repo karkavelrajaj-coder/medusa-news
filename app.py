@@ -133,6 +133,20 @@ with st.sidebar:
     )
 
     st.subheader(t["sources_header"])
+    window_options = ["1d", "7d", "30d", "all"]
+    default_win = client_cfg.get("default_window", "7d")
+    win_idx = window_options.index(default_win) if default_win in window_options else 1
+    time_window = st.selectbox(
+        t["time_window"],
+        options=window_options,
+        index=win_idx,
+        format_func=lambda w: {
+            "1d": t["win_1d"],
+            "7d": t["win_7d"],
+            "30d": t["win_30d"],
+            "all": t["win_all"],
+        }[w],
+    )
     max_per_source = st.slider(t["max_per_source"], 3, 25, 10)
     extract_full_text = st.checkbox(t["extract_full"], value=True)
     use_gdelt = st.checkbox(t["use_gdelt"], value=False)
@@ -181,6 +195,7 @@ if run_btn:
             max_per_source=max_per_source,
             extract_full_text=extract_full_text,
             use_gdelt=use_gdelt,
+            time_window=time_window,
         )
         st.write(
             t["step1_done"].format(
@@ -263,7 +278,7 @@ with tab_curation:
             options=client_cfg.get("sections", []),
         )
     with f_col3:
-        only_selected = st.checkbox(t["only_selected"], value=False)
+        only_selected = st.checkbox(t["only_selected"], value=True)
 
     filtered = [
         a

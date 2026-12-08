@@ -4,6 +4,7 @@ clients:
     language: "fr"
     schedule: "Lun–Ven, 06:30–07:45"
     recipients: 10
+    default_window: "7d"
     target_volume:
       avg: 15
       max: 20
@@ -12,8 +13,12 @@ clients:
     keywords:
       - "Département de l'Isère"
       - "Conseil départemental de l'Isère"
-      - "Isère"
-      - "Grenoble"
+      - "Isère le Département"
+      - "Jean-Pierre Barbier"
+      - "Alpes Ishere"
+      - "Médiathèque départementale de l'Isère"
+      - "Archives départementales de l'Isère"
+      - "collèges Isère"
     exclude_patterns:
       - "simple mention d'agenda"
     sections:
@@ -24,7 +29,8 @@ clients:
     google_news_queries:
       - '"Département de l''Isère"'
       - '"Conseil départemental de l''Isère"'
-      - '"Isère" (routes OR collège OR solidarité OR patrimoine)'
+      - '"Jean-Pierre Barbier" Isère'
+      - '"Alpes Ishere" OR "Archives départementales de l''Isère"'
     rss_feeds:
       - name: "France Bleu Isère / Ici Isère"
         url: "https://www.francebleu.fr/rss/isere/a-la-une.xml"
@@ -40,6 +46,7 @@ clients:
     language: "fr"
     schedule: "Mercredi, 06:30–08:30"
     recipients: 60
+    default_window: "7d"
     target_volume:
       avg: 30
       max: 50
@@ -64,6 +71,7 @@ clients:
       - "Palais du parlement du Dauphiné"
       - "Alpes Ishere"
       - "Festival Berlioz"
+      - "AIDA Isère"
     exclude_patterns:
       - "agenda"
       - "horaires d'ouverture"
@@ -77,8 +85,9 @@ clients:
       - "Vie culturelle"
     google_news_queries:
       - '"Musée dauphinois" OR "Domaine de Vizille" OR "Musée Champollion"'
-      - '"Archives départementales" "Isère" OR "Médiathèque départementale"'
-      - '"Patrimoine" "Isère" OR "Palais du parlement du Dauphiné"'
+      - '"Musée Hector Berlioz" OR "Festival Berlioz" OR "Maison Bergès"'
+      - '"Archives départementales de l''Isère" OR "Médiathèque départementale de l''Isère"'
+      - '"Palais du parlement du Dauphiné" OR "Alpes Ishere"'
     rss_feeds:
       - name: "Place Gre'net Culture"
         url: "https://www.placegrenet.fr/category/culture/feed/"
@@ -90,6 +99,7 @@ clients:
     language: "fr"
     schedule: "Mensuel"
     recipients: 5
+    default_window: "30d"
     target_volume:
       avg: 10
       max: 25
@@ -97,20 +107,15 @@ clients:
     template_style: "lpna"
     keywords:
       - "AureXus"
-      - "Aurexus"
       - "Medusa"
       - "Médusa"
-      - "Archimag"
-      - "numérisation patrimoine"
-      - "catalogage"
     sections:
       - "Mentions AureXus & Médusa"
       - "Actualités Archimag & Bibliothèques"
       - "Veille Concurrentielle & IA"
     google_news_queries:
-      - '"AureXus" OR "Aurexus"'
-      - 'site:archimag.com "AureXus" OR "Medusa" OR "numérisation"'
-      - '"Archimag" (bibliothèque OR archives OR IA)'
+      - '"AureXus"'
+      - 'site:archimag.com "AureXus" OR "Medusa" OR "Médusa"'
     rss_feeds:
       - name: "Archimag"
         url: "https://www.archimag.com/rss.xml"
@@ -122,25 +127,30 @@ clients:
     language: "fr"
     schedule: "Quotidien (Pilote)"
     recipients: 5
+    default_window: "7d"
     target_volume:
       avg: 10
       max: 20
     requires_validation: false
     template_style: "dircom_4blocks"
     keywords:
-      - "Champagne"
-      - "Maison de Champagne"
       - "Comité Champagne"
-      - "vendanges Champagne"
-      - "luxe"
+      - "Maison de Champagne"
+      - "Moët & Chandon"
+      - "Veuve Clicquot"
+      - "Dom Pérignon"
+      - "Taittinger"
+      - "Krug"
+      - "Ruinart"
     sections:
       - "Bloc Client"
       - "Bloc Concurrents"
       - "Bloc Secteur & Tendances"
       - "Bloc Citations IA / GEO"
     google_news_queries:
-      - '"Maison de Champagne" OR "Comité Champagne"'
-      - '"Champagne" (export OR luxe OR vendanges)'
+      - '"Comité Champagne" OR "Maison de Champagne"'
+      - '"Moët & Chandon" OR "Veuve Clicquot" OR "Dom Pérignon"'
+      - '"Taittinger" OR "Ruinart" OR "Krug" Champagne'
     rss_feeds: []
 
   aurexus_lpna:
@@ -148,27 +158,29 @@ clients:
     language: "en"
     schedule: "Bi-monthly"
     recipients: 5000
+    default_window: "30d"
     target_volume:
       avg: 12
       max: 20
     requires_validation: true
     template_style: "lpna"
     keywords:
-      - "digital heritage"
-      - "archives"
-      - "libraries"
-      - "museums"
-      - "AI OCR"
-      - "handwritten text recognition"
+      - "FranceArchives"
+      - "Gallica"
+      - "ABES"
+      - "Calames"
       - "IIIF"
-      - "cataloguing"
+      - "handwritten text recognition"
+      - "digital heritage"
+      - "cultural heritage"
     sections:
       - "MARKET NEWS"
       - "INNOVATIONS TO WATCH"
       - "FAIRS, CONFERENCES AND EVENTS"
       - "CRITICAL WATCH"
     google_news_queries:
-      - '"digital heritage" OR "archival" AI OCR'
-      - '"libraries" "archives" "artificial intelligence" digitisation'
-      - '"FranceArchives" OR "BnF" OR "Gallica" OR "ABES"'
+      - '"FranceArchives" OR "Gallica" BnF OR "ABES" Calames'
+      - '"IIIF" (archives OR museum OR library)'
+      - '"handwritten text recognition" OR "digital heritage" AI'
+      - '"cultural heritage" "artificial intelligence" digitisation'
     rss_feeds: []
