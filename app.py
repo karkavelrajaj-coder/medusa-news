@@ -12,7 +12,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from src.analyzer import analyze_articles, generate_editorial_summary
-from src.config_loader import ASSETS_DIR, load_clients
+from src.config_loader import ASSETS_DIR, load_clients, save_clients
 from src.exporter import (
     export_csv_bytes,
     export_excel_bytes,
@@ -82,12 +82,6 @@ def _boolean_match(article: Article, query: str) -> bool:
     return False
 
 
-# --- Load Client Profiles ---
-clients = load_clients()
-if not clients:
-    st.error("No client profiles found in config/clients.yaml.")
-    st.stop()
-
 # --- Header with Top-Right EN / FR Language Toggle ---
 col_logo, col_title, col_lang = st.columns([1, 6, 1.3])
 with col_lang:
@@ -108,15 +102,120 @@ with col_title:
     st.title(t["app_title"])
     st.caption(t["app_subtitle"])
 
+# --- Authentication Gate (.env / st.secrets) ---
+expected_user = _get_secret("APP_USERNAME") or "admin"
+expected_pass = _get_secret("APP_PASSWORD") or "medusa2026"
+
+if "authenticated" not in st.session_state:
+    st.session_state["authenticated"] = False
+
+if not st.session_state["authenticated"]:
+    _, login_col, _ = st.columns([1.2, 1.6, 1.2])
+    with login_col:
+        with st.form("login_form"):
+            st.subheader(t["login_title"])
+            in_user = st.text_input(t["login_user"])
+            in_pass = st.text_input(t["login_pass"], type="password")
+            login_sub = st.form_submit_button(t["login_btn"], type="primary", use_container_width=True)
+        if login_sub:
+            if in_user == expected_user and in_pass == expected_pass:
+                st.session_state["authenticated"] = True
+                st.rerun()
+            else:
+                st.error(t["login_err"])
+    st.stop()
+
+# --- Load Client Profiles into Session State ---
+if "clients" not in st.session_state:
+    loaded = load_clients()
+    if not loaded:
+        st.error("No client profiles found in config/clients.yaml.")
+        st.stop()
+    st.session_state["clients"] = loaded
+
+clients: dict[str, dict] = st.session_state["clients"]
+
 # --- Sidebar Controls ---
 with st.sidebar:
-    st.header(t["sidebar_header"])
-    client_ids = list(clients.keys())
+    c_sb_head, c_sb_out = st.columns([3, 1.5])
+    with c_sb_head:
+        st.header(t["sidebar_header"])
+    with c_sb_out:
+        if st.button(t["logout_btn"], use_container_width=True):
+            st.session_state["authenticated"] = False
+            st.rerun()
+    client_ids = list(clients.keys()) + ["__NEW__"]
+    if "pending_client_id" in st.session_state:
+        pending_cid = st.session_state.pop("pending_client_id")
+        if pending_cid in client_ids:
+            st.session_state["selected_client_id"] = pending_cid
+    if "selected_client_id" not in st.session_state or st.session_state["selected_client_id"] not in client_ids:
+        st.session_state["selected_client_id"] = client_ids[0]
+
     selected_client_id = st.selectbox(
         t["client_profile"],
         options=client_ids,
-        format_func=lambda cid: clients[cid]["name"],
+        key="selected_client_id",
+        format_func=lambda cid: t["add_new_client_opt"] if cid == "__NEW__" else clients[cid]["name"],
     )
+
+    if selected_client_id == "__NEW__":
+        with st.form("new_client_form"):
+            st.subheader(t["new_client_title"])
+            new_name = st.text_input(t["client_name_lbl"], placeholder="e.g., Ville de Lyon")
+            new_lang = st.selectbox(t["client_lang_lbl"], options=["fr", "en"])
+            new_kws = st.text_input(
+                t["client_kws_lbl"],
+                placeholder="e.g., Ville de Lyon, Mairie de Lyon (defaults to Client Name)",
+            )
+            new_secs = st.text_input(
+                t["client_secs_lbl"],
+                value="Actualités Client, Concurrents, Tendances Secteur",
+            )
+            new_sites = st.text_input(t["client_sites_lbl"], placeholder=t["client_sites_ph"])
+            create_sub = st.form_submit_button(t["create_client_btn"], type="primary", use_container_width=True)
+
+        if create_sub:
+            if not new_name.strip():
+                st.warning("Please enter a Client Name.")
+                st.stop()
+
+            base_slug = re.sub(r"[^a-z0-9]+", "_", new_name.lower()).strip("_") or "custom_client"
+            slug = base_slug
+            counter = 2
+            while slug in clients:
+                slug = f"{base_slug}_{counter}"
+                counter += 1
+
+            kw_list = [k.strip() for k in new_kws.split(",") if k.strip()] or [new_name.strip()]
+            sec_list = [s.strip() for s in new_secs.split(",") if s.strip()] or ["Actualités"]
+            site_list = [s.strip() for s in new_sites.split(",") if s.strip()]
+
+            queries = [f'"{k}"' for k in kw_list]
+            if site_list:
+                site_prefix = " OR ".join(f"site:{s}" for s in site_list)
+                kw_or = " OR ".join(f'"{k}"' for k in kw_list)
+                queries.insert(0, f"({site_prefix}) ({kw_or})")
+
+            clients[slug] = {
+                "name": new_name.strip(),
+                "language": new_lang,
+                "schedule": "On demand",
+                "recipients": 5,
+                "default_window": "7d",
+                "target_volume": {"avg": 15, "max": 25},
+                "requires_validation": True,
+                "template_style": "lpna",
+                "keywords": kw_list,
+                "sections": sec_list,
+                "target_websites": site_list,
+                "rss_feeds": [],
+            }
+            save_clients(clients)
+            st.session_state["pending_client_id"] = slug
+            st.rerun()
+        st.stop()
+
     client_cfg = dict(clients[selected_client_id])
 
     st.info(
@@ -125,6 +224,82 @@ with st.sidebar:
         f"**{t['target_volume']}:** {client_cfg.get('target_volume', {}).get('avg', 'N/A')} {t['avg_short']} / "
         f"{client_cfg.get('target_volume', {}).get('max', 'N/A')} {t['max_short']}"
     )
+
+    def _render_live_list_editor(
+        title: str,
+        list_field: str,
+        active_label: str,
+        placeholder: str,
+        fallback_item: str | None = None,
+    ) -> None:
+        with st.expander(title, expanded=False):
+            cur_items = list(client_cfg.get(list_field, []))
+            ms_k = f"ms_{list_field}_{selected_client_id}"
+            in_k = f"in_{list_field}_{selected_client_id}"
+            p_ms_k = f"pending_{ms_k}"
+            p_in_k = f"pending_{in_k}"
+
+            if p_ms_k in st.session_state:
+                st.session_state[ms_k] = st.session_state.pop(p_ms_k)
+            if p_in_k in st.session_state:
+                st.session_state[in_k] = st.session_state.pop(p_in_k)
+
+            kept = st.multiselect(active_label, options=cur_items, default=cur_items, key=ms_k)
+            if kept != cur_items:
+                final_kept = kept if kept or not fallback_item else [fallback_item]
+                clients[selected_client_id][list_field] = final_kept
+                client_cfg[list_field] = final_kept
+                save_clients(clients)
+
+            c_in, c_btn = st.columns([3, 1.3])
+            with c_in:
+                new_val = st.text_input(
+                    title,
+                    placeholder=placeholder,
+                    label_visibility="collapsed",
+                    key=in_k,
+                )
+            with c_btn:
+                if st.button(t["add_kw_btn"], key=f"btn_{list_field}_{selected_client_id}", use_container_width=True):
+                    cleaned = new_val.strip()
+                    if cleaned:
+                        updated = list(clients[selected_client_id].get(list_field, []))
+                        if cleaned not in updated:
+                            updated.append(cleaned)
+                            clients[selected_client_id][list_field] = updated
+                            save_clients(clients)
+                        st.session_state[p_ms_k] = updated
+                        st.session_state[p_in_k] = ""
+                        st.rerun()
+
+    _render_live_list_editor(
+        t["manage_keywords"],
+        "keywords",
+        t["active_keywords"],
+        t["add_keyword_ph"],
+        fallback_item=client_cfg.get("name", "News"),
+    )
+    _render_live_list_editor(
+        t["manage_sections"],
+        "sections",
+        t["active_sections"],
+        t["add_section_ph"],
+        fallback_item="Actualités",
+    )
+    _render_live_list_editor(
+        t["manage_websites"],
+        "target_websites",
+        t["active_websites"],
+        t["add_website_ph"],
+        fallback_item=None,
+    )
+
+    if selected_client_id not in ("isere_ad38", "aurexus", "champagne"):
+        if st.button(t["delete_client_btn"], use_container_width=True):
+            clients.pop(selected_client_id, None)
+            save_clients(clients)
+            st.session_state["pending_client_id"] = list(clients.keys())[0]
+            st.rerun()
 
     custom_query = st.text_input(
         t["custom_query"],

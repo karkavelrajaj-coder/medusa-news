@@ -173,6 +173,26 @@ Each of the 5 profiles in [`config/clients.yaml`](file:///e:/MEDUSA_NEWS/config/
 
 ---
 
+## 12. Live Self-Service UI & `presse.xlsx` Source Expansion (Dec 10, 2026)
+
+Following the CEO's review and analysis of the 53-source media directory (`presse.xlsx`), the platform was upgraded to be fully self-service for any client, keyword, or website:
+
+1. **Expanded Media Coverage from `presse.xlsx` (`config/clients.yaml`):**
+   - Added free regional & national sources for **Département de l'Isère (AD38)**:
+     - **Direct RSS:** *ICI Isère (France Bleu)*, *Place Gre'net*, *France 3 Alpes*, *Actu Grenoble*, *France Info*.
+     - **Targeted Google News (`site:`):** *Le Dauphiné Libéré* (`ledauphine.com`), *L'Essor Isère* (`mesinfos.fr`), *Actu.fr*, *isere.fr*, *isere.gouv.fr*, *auvergnerhonealpes.fr*.
+   - Tuned Isère keywords (`"Isère"`, `"isérois"`, `"Grenoble"`, plus official department/museum entities) to consistently hit the ~15–20 articles/day CCTP target.
+2. **Live Keyword Management in the UI (`app.py`, `src/i18n.py`):**
+   - Added **`Live Keywords (Add / Remove)`** in the sidebar: users can uncheck any keyword to remove it or type a new keyword and click **Add** (automatically generating a Google News RSS query for it).
+3. **Live Client Creation in the Dropdown (`app.py`, `src/config_loader.py`):**
+   - Added **`➕ Add New Client...`** to the **Client Profile** dropdown.
+   - Users can enter a new Client Name, Language (`fr`/`en`), Keywords, Sections, and optional Target Websites (or leave blank to search the entire web via Google News RSS) and immediately run a live scan.
+4. **Interactive Time Window Selector (`app.py`, `src/ingestion.py`):**
+   - Added **`Time Window`** (`Last 24 hours`, `Last 7 days`, `Last 30 days`, `All time`) in the sidebar so users control recency on demand.
+   - Defaulted **"Show selected only"** to `True` in Tab 1 for a clean editorial view.
+
+---
+
 ## 11. Client-Specific & Product-Specific Keyword Strategy
 
 To ensure **MEDUSA® News** captures only genuine mentions of each client organization, its products, and its institutions (filtering out generic noise and old historical articles), each profile uses targeted entity keywords plus a Google News recency window (`when:7d` or `when:30d`):
@@ -194,3 +214,51 @@ To ensure **MEDUSA® News** captures only genuine mentions of each client organi
 **Recommended UI Defaults:**
 - Default **"Show selected only"** to `True` in Tab 1 (*Curation & Validation*) so editors immediately see relevant articles.
 - Include `when:7d` / `when:30d` in Google News queries so only recent press coverage is returned.
+
+---
+
+## 13. Generalized Architecture, Login Security & End-to-End Flowchart (Dec 11–12, 2026)
+
+### Key Enhancements Completed
+1. **Generalized to 3 Predefined Clients + Unlimited Custom Clients (`config/clients.yaml`, `app.py`):**
+   - Consolidated predefined profiles to **Département de l'Isère (AD38)**, **AureXus**, and **Champagne**.
+   - Every client (predefined or newly added via **`➕ Add New Client...`**) supports live **Add / Remove** in the UI for **Keywords**, **Sections**, and **Target Websites** (plus a **`🗑️ Delete This Client`** button for custom clients).
+   - Smart defaults for new clients: if **Keywords** is left blank, it defaults to `[Client Name]`; if **Target Websites** is blank, it searches the entire web.
+2. **Authentication Gate via `.env` / `st.secrets` (`app.py`, `.env.example`, `src/i18n.py`):**
+   - Added a branded **MEDUSA® News Login Screen** (supporting `EN / FR` toggle) before the dashboard loads, plus a **`🚪 Sign Out`** button in the sidebar.
+   - Credentials (`APP_USERNAME`, `APP_PASSWORD`) are stored privately in `.env` (local) or Streamlit Cloud `st.secrets` (never hardcoded or exposed in GitHub).
+3. **Goldmine Sites + Strict Date & Domain Filtering (`src/ingestion.py`):**
+   - **Empty Target Websites:** Searches **all of Google News** + **20 Goldmine sites (`GOLDMINE_SITES` from `presse.xlsx`)** + all direct RSS feeds.
+   - **Filled Target Websites:** Strictly limits both Google News (`site:domain`) and RSS feeds to only the specified domains.
+   - **Strict Time Window:** Wraps Google News queries with `when:1d` / `when:7d` / `when:30d` and enforces `_is_within_window()` both before and after full-text extraction so old articles never slip into recent scans.
+4. **Case-Insensitive & Multi-Word Keyword Matching (`src/analyzer.py`, `src/ingestion.py`):**
+   - `Aurexus` matches `aurexus`, `AureXus`, `AUREXUS` automatically.
+   - Multi-word keywords (e.g., `Aurexus Amiens`) match articles containing all words anywhere in the text—not just exact side-by-side phrases.
+
+### End-to-End Application Flowchart
+
+```mermaid
+flowchart TD
+    A["1. Open App (EN / FR Toggle)"] --> B["2. Login Screen (.env / st.secrets)"]
+    B -->|Invalid| B
+    B -->|Valid| C["3. Sidebar: Pick Client Profile<br/>(Isère AD38 / AureXus / Champagne / + Add New Client)"]
+
+    C --> D["4. Live Self-Service Controls<br/>• Add/Remove Keywords<br/>• Add/Remove Sections<br/>• Add/Remove Target Websites<br/>• Custom Query & Time Window (1d / 7d / 30d / All)"]
+
+    D --> E["5. Click 'Run Live Scan'"]
+    E --> F{"Are Target Websites<br/>empty?"}
+
+    F -->|Yes: Broad Search| G["Search ALL Google News<br/>+ 20 Goldmine Sites (presse.xlsx)<br/>+ All Direct RSS Feeds (+ optional GDELT)"]
+    F -->|No: Strict Filter| H["Search ONLY Target Websites<br/>(site:domain + matching RSS Feeds)"]
+
+    G --> I["6. Date Filter & Full-Text Extraction<br/>(trafilatura + newspaper4k)<br/>Log Paywalls / Errors to Anomalies"]
+    H --> I
+
+    I --> J["7. AI Analysis (src/analyzer.py)<br/>• Deduplicate stories<br/>• Match keywords (exact & multi-word)<br/>• Score relevance, assign Section & Tone<br/>• Summarize + Generate Editorial<br/>(Fine-tuned Kimi / Gemma / Llama)"]
+
+    J --> K["8. Interactive Dashboard (4 Tabs)"]
+    K --> L["Tab 1: Curation & Boolean Search<br/>Approve/Uncheck, Move Section, Edit Summary"]
+    K --> M["Tab 2: Newsletter Preview & Export<br/>LPNA-style HTML (with Medusa Logo) + Excel + MD + CSV"]
+    K --> N["Tab 3: Analytics<br/>Charts by Section, Sentiment & Top Sources"]
+    K --> O["Tab 4: Anomalies & Source Health<br/>Paywalls, HTTP Errors & SLA Audit Table"]
+```
