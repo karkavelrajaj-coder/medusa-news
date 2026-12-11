@@ -1,186 +1,110 @@
 clients:
-  isere_ad38_daily:
-    name: "Département de l'Isère (AD38) — Panorama Quotidien"
-    language: "fr"
-    schedule: "Lun–Ven, 06:30–07:45"
+  isere_ad38:
+    name: Département de l'Isère (AD38)
+    language: fr
+    schedule: Lun–Ven, 06:30–07:45 (Quotidien) | Mer, 06:30–08:30 (Culture)
     recipients: 10
-    default_window: "7d"
+    default_window: 7d
     target_volume:
       avg: 15
       max: 20
     requires_validation: true
-    template_style: "cctp_panorama"
+    template_style: cctp_panorama
     keywords:
-      - "Département de l'Isère"
-      - "Conseil départemental de l'Isère"
-      - "Isère le Département"
-      - "Jean-Pierre Barbier"
-      - "Alpes Ishere"
-      - "Médiathèque départementale de l'Isère"
-      - "Archives départementales de l'Isère"
-      - "collèges Isère"
+    - Département de l'Isère
+    - Conseil départemental de l'Isère
+    - Isère le Département
+    - Jean-Pierre Barbier
+    - Isère
+    - Grenoble
+    - Alpes Ishere
+    - Archives départementales de l'Isère
+    - Médiathèque départementale de l'Isère
+    - Musée dauphinois
+    - Domaine de Vizille
+    - Festival Berlioz
     exclude_patterns:
-      - "simple mention d'agenda"
+    - simple mention d'agenda
     sections:
-      - "Aménagement du territoire"
-      - "Solidarités et Education"
-      - "Culture et Patrimoine"
-      - "Politique nationale"
-    google_news_queries:
-      - '"Département de l''Isère"'
-      - '"Conseil départemental de l''Isère"'
-      - '"Jean-Pierre Barbier" Isère'
-      - '"Alpes Ishere" OR "Archives départementales de l''Isère"'
+    - Aménagement du territoire
+    - Solidarités et Education
+    - Culture et Patrimoine
+    - Politique nationale
+    target_websites:
+    - ledauphine.com
+    - francebleu.fr
+    - placegrenet.fr
+    - mesinfos.fr
+    - actu.fr
+    - isere.fr
+    - isere.gouv.fr
+    - auvergnerhonealpes.fr
     rss_feeds:
-      - name: "France Bleu Isère / Ici Isère"
-        url: "https://www.francebleu.fr/rss/isere/a-la-une.xml"
-        media_type: "radio"
-        source_scope: "régionale"
-      - name: "Place Gre'net"
-        url: "https://www.placegrenet.fr/feed/"
-        media_type: "web"
-        source_scope: "régionale"
-
-  isere_ad38_culture:
-    name: "Département de l'Isère (AD38) — Supplément Culture & Patrimoine"
-    language: "fr"
-    schedule: "Mercredi, 06:30–08:30"
-    recipients: 60
-    default_window: "7d"
-    target_volume:
-      avg: 30
-      max: 50
-    requires_validation: false
-    template_style: "cctp_culture"
-    keywords:
-      - "Archives départementales de l'Isère"
-      - "Médiathèque départementale de l'Isère"
-      - "Domaine de Vizille"
-      - "Musée de la Révolution française"
-      - "Musée de l'Ancien Evêché"
-      - "Musée Arcabas"
-      - "Musée archéologique Saint-Laurent"
-      - "Maison Bergès"
-      - "Musée Champollion"
-      - "Musée dauphinois"
-      - "Musée Hébert"
-      - "Musée Hector Berlioz"
-      - "Musée de la Résistance et de la Déportation de l'Isère"
-      - "Musée d'Histoire de Vienne"
-      - "Musée de Saint-Antoine-l'Abbaye"
-      - "Palais du parlement du Dauphiné"
-      - "Alpes Ishere"
-      - "Festival Berlioz"
-      - "AIDA Isère"
-    exclude_patterns:
-      - "agenda"
-      - "horaires d'ouverture"
-    sections:
-      - "Archives départementales"
-      - "Lecture publique"
-      - "Musées départementaux"
-      - "Patrimoine"
-      - "Palais du parlement du Dauphiné"
-      - "AIDA"
-      - "Vie culturelle"
-    google_news_queries:
-      - '"Musée dauphinois" OR "Domaine de Vizille" OR "Musée Champollion"'
-      - '"Musée Hector Berlioz" OR "Festival Berlioz" OR "Maison Bergès"'
-      - '"Archives départementales de l''Isère" OR "Médiathèque départementale de l''Isère"'
-      - '"Palais du parlement du Dauphiné" OR "Alpes Ishere"'
-    rss_feeds:
-      - name: "Place Gre'net Culture"
-        url: "https://www.placegrenet.fr/category/culture/feed/"
-        media_type: "web"
-        source_scope: "régionale"
-
-  archimag_brand:
-    name: "Archimag — Veille AureXus & Médusa"
-    language: "fr"
-    schedule: "Mensuel"
-    recipients: 5
-    default_window: "30d"
-    target_volume:
-      avg: 10
-      max: 25
-    requires_validation: false
-    template_style: "lpna"
-    keywords:
-      - "AureXus"
-      - "Medusa"
-      - "Médusa"
-    sections:
-      - "Mentions AureXus & Médusa"
-      - "Actualités Archimag & Bibliothèques"
-      - "Veille Concurrentielle & IA"
-    google_news_queries:
-      - '"AureXus"'
-      - 'site:archimag.com "AureXus" OR "Medusa" OR "Médusa"'
-    rss_feeds:
-      - name: "Archimag"
-        url: "https://www.archimag.com/rss.xml"
-        media_type: "presse"
-        source_scope: "nationale"
-
-  champagne_pilot:
-    name: "Champagne — Pilote Luxe & Marque"
-    language: "fr"
-    schedule: "Quotidien (Pilote)"
-    recipients: 5
-    default_window: "7d"
-    target_volume:
-      avg: 10
-      max: 20
-    requires_validation: false
-    template_style: "dircom_4blocks"
-    keywords:
-      - "Comité Champagne"
-      - "Maison de Champagne"
-      - "Moët & Chandon"
-      - "Veuve Clicquot"
-      - "Dom Pérignon"
-      - "Taittinger"
-      - "Krug"
-      - "Ruinart"
-    sections:
-      - "Bloc Client"
-      - "Bloc Concurrents"
-      - "Bloc Secteur & Tendances"
-      - "Bloc Citations IA / GEO"
-    google_news_queries:
-      - '"Comité Champagne" OR "Maison de Champagne"'
-      - '"Moët & Chandon" OR "Veuve Clicquot" OR "Dom Pérignon"'
-      - '"Taittinger" OR "Ruinart" OR "Krug" Champagne'
-    rss_feeds: []
-
-  aurexus_lpna:
-    name: "AureXus LPNA — Petite News from AureXus"
-    language: "en"
-    schedule: "Bi-monthly"
+    - name: ICI Isère (France Bleu Isère)
+      url: https://www.francebleu.fr/rss/isere/a-la-une.xml
+      media_type: radio
+      source_scope: régionale
+    - name: Place Gre'net
+      url: https://www.placegrenet.fr/feed/
+      media_type: web
+      source_scope: régionale
+    - name: France 3 Alpes
+      url: https://france3-regions.francetvinfo.fr/auvergne-rhone-alpes/isere/rss
+      media_type: tv
+      source_scope: régionale
+    - name: Actu Grenoble
+      url: https://actu.fr/auvergne-rhone-alpes/isere/rss.xml
+      media_type: web
+      source_scope: régionale
+    - name: France Info
+      url: https://www.francetvinfo.fr/titres.rss
+      media_type: radio
+      source_scope: nationale
+  aurexus:
+    name: AureXus
+    language: fr
+    schedule: Mensuel (Archimag) & Bi-mensuel (LPNA)
     recipients: 5000
-    default_window: "30d"
+    default_window: 30d
     target_volume:
       avg: 12
-      max: 20
+      max: 25
     requires_validation: true
-    template_style: "lpna"
+    template_style: lpna
     keywords:
-      - "FranceArchives"
-      - "Gallica"
-      - "ABES"
-      - "Calames"
-      - "IIIF"
-      - "handwritten text recognition"
-      - "digital heritage"
-      - "cultural heritage"
+    - AureXus
     sections:
-      - "MARKET NEWS"
-      - "INNOVATIONS TO WATCH"
-      - "FAIRS, CONFERENCES AND EVENTS"
-      - "CRITICAL WATCH"
-    google_news_queries:
-      - '"FranceArchives" OR "Gallica" BnF OR "ABES" Calames'
-      - '"IIIF" (archives OR museum OR library)'
-      - '"handwritten text recognition" OR "digital heritage" AI'
-      - '"cultural heritage" "artificial intelligence" digitisation'
+    - Actualités
+    target_websites: []
+    rss_feeds:
+    - name: Archimag
+      url: https://www.archimag.com/rss.xml
+      media_type: presse
+      source_scope: nationale
+  champagne:
+    name: Champagne
+    language: fr
+    schedule: Quotidien (Pilote Luxe)
+    recipients: 5
+    default_window: 7d
+    target_volume:
+      avg: 10
+      max: 20
+    requires_validation: false
+    template_style: dircom_4blocks
+    keywords:
+    - Comité Champagne
+    - Maison de Champagne
+    - Moët & Chandon
+    - Veuve Clicquot
+    - Dom Pérignon
+    - Taittinger
+    - Krug
+    - Ruinart
+    sections:
+    - Bloc Client
+    - Bloc Concurrents
+    - Bloc Secteur & Tendances
+    - Bloc Citations IA / GEO
+    target_websites: []
     rss_feeds: []
