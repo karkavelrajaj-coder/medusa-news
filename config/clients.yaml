@@ -15,9 +15,9 @@ clients:
       - "Conseil départemental de l'Isère"
       - "Isère le Département"
       - "Jean-Pierre Barbier"
+      - "Isère"
+      - "Grenoble"
       - "Alpes Ishere"
-      - "Médiathèque départementale de l'Isère"
-      - "Archives départementales de l'Isère"
       - "collèges Isère"
     exclude_patterns:
       - "simple mention d'agenda"
@@ -26,13 +26,18 @@ clients:
       - "Solidarités et Education"
       - "Culture et Patrimoine"
       - "Politique nationale"
-    google_news_queries:
-      - '"Département de l''Isère"'
-      - '"Conseil départemental de l''Isère"'
-      - '"Jean-Pierre Barbier" Isère'
-      - '"Alpes Ishere" OR "Archives départementales de l''Isère"'
+    target_websites:
+      - "ledauphine.com"
+      - "francebleu.fr"
+      - "ici.fr"
+      - "placegrenet.fr"
+      - "mesinfos.fr"
+      - "actu.fr"
+      - "isere.fr"
+      - "isere.gouv.fr"
+      - "auvergnerhonealpes.fr"
     rss_feeds:
-      - name: "France Bleu Isère / Ici Isère"
+      - name: "ICI Isère (France Bleu Isère)"
         url: "https://www.francebleu.fr/rss/isere/a-la-une.xml"
         media_type: "radio"
         source_scope: "régionale"
@@ -40,6 +45,18 @@ clients:
         url: "https://www.placegrenet.fr/feed/"
         media_type: "web"
         source_scope: "régionale"
+      - name: "France 3 Alpes"
+        url: "https://france3-regions.francetvinfo.fr/auvergne-rhone-alpes/isere/rss"
+        media_type: "tv"
+        source_scope: "régionale"
+      - name: "Actu Grenoble"
+        url: "https://actu.fr/auvergne-rhone-alpes/isere/rss.xml"
+        media_type: "web"
+        source_scope: "régionale"
+      - name: "France Info"
+        url: "https://www.francetvinfo.fr/titres.rss"
+        media_type: "radio"
+        source_scope: "nationale"
 
   isere_ad38_culture:
     name: "Département de l'Isère (AD38) — Supplément Culture & Patrimoine"
@@ -83,104 +100,19 @@ clients:
       - "Palais du parlement du Dauphiné"
       - "AIDA"
       - "Vie culturelle"
-    google_news_queries:
-      - '"Musée dauphinois" OR "Domaine de Vizille" OR "Musée Champollion"'
-      - '"Musée Hector Berlioz" OR "Festival Berlioz" OR "Maison Bergès"'
-      - '"Archives départementales de l''Isère" OR "Médiathèque départementale de l''Isère"'
-      - '"Palais du parlement du Dauphiné" OR "Alpes Ishere"'
+    target_websites:
+      - "ledauphine.com"
+      - "placegrenet.fr"
+      - "francebleu.fr"
+      - "ici.fr"
+      - "isere.fr"
+      - "francetvinfo.fr"
     rss_feeds:
       - name: "Place Gre'net Culture"
         url: "https://www.placegrenet.fr/category/culture/feed/"
         media_type: "web"
         source_scope: "régionale"
-
-  archimag_brand:
-    name: "Archimag — Veille AureXus & Médusa"
-    language: "fr"
-    schedule: "Mensuel"
-    recipients: 5
-    default_window: "30d"
-    target_volume:
-      avg: 10
-      max: 25
-    requires_validation: false
-    template_style: "lpna"
-    keywords:
-      - "AureXus"
-      - "Medusa"
-      - "Médusa"
-    sections:
-      - "Mentions AureXus & Médusa"
-      - "Actualités Archimag & Bibliothèques"
-      - "Veille Concurrentielle & IA"
-    google_news_queries:
-      - '"AureXus"'
-      - 'site:archimag.com "AureXus" OR "Medusa" OR "Médusa"'
-    rss_feeds:
-      - name: "Archimag"
-        url: "https://www.archimag.com/rss.xml"
-        media_type: "presse"
-        source_scope: "nationale"
-
-  champagne_pilot:
-    name: "Champagne — Pilote Luxe & Marque"
-    language: "fr"
-    schedule: "Quotidien (Pilote)"
-    recipients: 5
-    default_window: "7d"
-    target_volume:
-      avg: 10
-      max: 20
-    requires_validation: false
-    template_style: "dircom_4blocks"
-    keywords:
-      - "Comité Champagne"
-      - "Maison de Champagne"
-      - "Moët & Chandon"
-      - "Veuve Clicquot"
-      - "Dom Pérignon"
-      - "Taittinger"
-      - "Krug"
-      - "Ruinart"
-    sections:
-      - "Bloc Client"
-      - "Bloc Concurrents"
-      - "Bloc Secteur & Tendances"
-      - "Bloc Citations IA / GEO"
-    google_news_queries:
-      - '"Comité Champagne" OR "Maison de Champagne"'
-      - '"Moët & Chandon" OR "Veuve Clicquot" OR "Dom Pérignon"'
-      - '"Taittinger" OR "Ruinart" OR "Krug" Champagne'
-    rss_feeds: []
-
-  aurexus_lpna:
-    name: "AureXus LPNA — Petite News from AureXus"
-    language: "en"
-    schedule: "Bi-monthly"
-    recipients: 5000
-    default_window: "30d"
-    target_volume:
-      avg: 12
-      max: 20
-    requires_validation: true
-    template_style: "lpna"
-    keywords:
-      - "FranceArchives"
-      - "Gallica"
-      - "ABES"
-      - "Calames"
-      - "IIIF"
-      - "handwritten text recognition"
-      - "digital heritage"
-      - "cultural heritage"
-    sections:
-      - "MARKET NEWS"
-      - "INNOVATIONS TO WATCH"
-      - "FAIRS, CONFERENCES AND EVENTS"
-      - "CRITICAL WATCH"
-    google_news_queries:
-      - '"FranceArchives" OR "Gallica" BnF OR "ABES" Calames'
-      - '"IIIF" (archives OR museum OR library)'
-      - '"handwritten text recognition" OR "digital heritage" AI'
-      - '"cultural heritage" "artificial intelligence" digitisation'
-    rss_feeds: []
+      - name: "France 3 Alpes"
+        url: "https://france3-regions.francetvinfo.fr/auvergne-rhone-alpes/isere/rss"
+        media_type: "tv"
+        source_scope: "régionale"

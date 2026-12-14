@@ -60,8 +60,11 @@ def match_keywords(article: Article, keywords: list[str]) -> list[str]:
     seen: set[str] = set()
     matched: list[str] = []
     for kw in keywords:
-        low = kw.lower()
-        if low not in seen and low in haystack:
+        low = kw.lower().strip()
+        if not low or low in seen:
+            continue
+        words = [w for w in re.split(r"\s+", low) if len(w) >= 3]
+        if low in haystack or (len(words) > 1 and all(w in haystack for w in words)):
             seen.add(low)
             matched.append(kw)
     return matched

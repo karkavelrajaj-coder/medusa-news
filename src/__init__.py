@@ -1,1 +1,1 @@
-"""Medusa News core package."""
+"""AD38 MEDUSA® News core package."""
