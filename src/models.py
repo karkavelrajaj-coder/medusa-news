@@ -29,7 +29,7 @@ class Article:
     matched_keywords: list[str] = field(default_factory=list)
     section: str = ""
     relevance_score: float = 0.0
-    sentiment: str = "Neutre"  # Positif, Neutre, Critique
+    sentiment: str = "Neutre"  # Positif, Neutre, Négatif
     ai_summary: str = ""
     is_selected: bool = True
     is_polemic: bool = False

@@ -179,8 +179,8 @@
             • {{ art.media_type }}
             {% if art.sentiment == 'Positif' %}
               <span class="badge badge-pos">Positif</span>
-            {% elif art.sentiment == 'Critique' %}
-              <span class="badge badge-crit">Critique</span>
+            {% elif art.sentiment in ('Négatif', 'Critique') %}
+              <span class="badge badge-crit">Négatif</span>
             {% else %}
               <span class="badge badge-neu">Neutre</span>
             {% endif %}

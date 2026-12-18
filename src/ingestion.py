@@ -23,6 +23,29 @@ USER_AGENT = (
     "Chrome/128.0.0.0 Safari/537.36"
 )
 
+GOLDMINE_SITES = [
+    "ledauphine.com",
+    "ici.fr",
+    "francebleu.fr",
+    "placegrenet.fr",
+    "francetvinfo.fr",
+    "mesinfos.fr",
+    "actu.fr",
+    "isere.fr",
+    "isere.gouv.fr",
+    "grenoble.fr",
+    "auvergnerhonealpes.fr",
+    "alpes1.com",
+    "telegrenoble.net",
+    "archimag.com",
+    "lemonde.fr",
+    "lefigaro.fr",
+    "lesechos.fr",
+    "bfmtv.com",
+    "radiofrance.fr",
+    "rtl.fr",
+]
+
 PAYWALL_MARKERS = (
     "réservé aux abonnés",
     "article réservé aux abonnés",
@@ -97,7 +120,7 @@ def fetch_google_news_rss(
 
     effective_query = query.strip()
     if time_window in ("1d", "7d", "30d") and "when:" not in effective_query.lower():
-        effective_query = f"{effective_query} when:{time_window}"
+        effective_query = f"({effective_query}) when:{time_window}"
 
     rss_url = f"https://news.google.com/rss/search?q={quote_plus(effective_query)}&{locale_params}"
     try:
@@ -276,11 +299,45 @@ def fetch_gdelt_articles(
     return articles, anomalies
 
 
+CONSENT_MARKERS = (
+    "deliver and maintain google services",
+    "before you continue to google",
+    "avant d'accéder à google",
+    "if you choose to “accept all,”",
+    'if you choose to "accept all,"',
+    "track outages and protect against spam",
+)
+
+
+def _is_consent_page(url: str, text: str) -> bool:
+    """Return True if redirected to a Google/EU cookie consent interstitial."""
+    if "consent.google." in (url or "").lower():
+        return True
+    lower = (text or "").lower()
+    return any(marker in lower for marker in CONSENT_MARKERS)
+
+
+def _clean_extracted_text(text: str) -> str:
+    """Strip common French broadcast/press boilerplate prefixes from extracted text."""
+    if not text:
+        return ""
+    lines = [ln.strip() for ln in text.splitlines()]
+    cleaned = [
+        ln
+        for ln in lines
+        if ln
+        and ln.lower()
+        not in ("publié le", "diffusé le", "mis à jour le", "publié le mis à jour le", "émission", "les infos d'ici")
+    ]
+    return "\n".join(cleaned).strip()
+
+
 def extract_article_content(
     article: Article,
     timeout: int = 10,
 ) -> tuple[Article, Anomaly | None]:
     """Fetch full HTML for an article and extract clean text, metadata, and thumbnail."""
+    original_url = article.url
     try:
         resp = requests.get(
             article.url,
@@ -289,6 +346,15 @@ def extract_article_content(
             timeout=timeout,
         )
         final_url = resp.url or article.url
+
+        if _is_consent_page(final_url, resp.text[:2500]):
+            return article, Anomaly(
+                source_name=article.source,
+                url=original_url,
+                anomaly_type="consent_gate",
+                details="EU cookie consent page intercepted redirect; kept original URL and snippet.",
+            )
+
         article.url = final_url
         article.id = _make_article_id(final_url, article.title)
 
@@ -340,8 +406,8 @@ def extract_article_content(
                 "image": getattr(extracted, "image", ""),
             }
 
-        text = (ext_dict.get("text") or "").strip()
-        if text:
+        text = _clean_extracted_text(ext_dict.get("text") or "")
+        if text and not _is_consent_page(article.url, text):
             article.full_text = text
         if not article.author and ext_dict.get("author"):
             article.author = str(ext_dict["author"])
@@ -388,6 +454,69 @@ def extract_article_content(
     return article, None
 
 
+def _format_kw_query(kw: str) -> str:
+    """Format a keyword for Google News search (exact for single/quoted, AND-words for multi-word)."""
+    cleaned = kw.strip()
+    if cleaned.startswith('"') and cleaned.endswith('"'):
+        return cleaned
+    if " " in cleaned:
+        return f"({cleaned})"
+    return f'"{cleaned}"'
+
+
+def build_dynamic_queries(client_cfg: dict[str, Any]) -> list[str]:
+    """Build Google News RSS queries dynamically from keywords and target_websites."""
+    explicit = list(client_cfg.get("google_news_queries", []) or [])
+    keywords = [k.strip() for k in client_cfg.get("keywords", []) if k.strip()]
+    sites = [
+        s.strip().removeprefix("https://").removeprefix("http://").strip("/")
+        for s in client_cfg.get("target_websites", [])
+        if s.strip()
+    ]
+
+    queries: list[str] = list(explicit)
+
+    if keywords:
+        if sites:
+            # Restrict Google News search to the specified target_websites
+            top_kws = " OR ".join(_format_kw_query(k) for k in keywords[:6])
+            site_batch = 4
+            for i in range(0, len(sites), site_batch):
+                s_expr = " OR ".join(f"site:{s}" for s in sites[i : i + site_batch])
+                combined = f"({s_expr}) ({top_kws})"
+                if combined not in queries:
+                    queries.append(combined)
+        else:
+            # No target websites -> search across ALL Google News + all Goldmine presse.xlsx sites
+            batch_size = 4
+            for i in range(0, len(keywords), batch_size):
+                batch = keywords[i : i + batch_size]
+                or_expr = " OR ".join(_format_kw_query(k) for k in batch)
+                if or_expr not in queries:
+                    queries.append(or_expr)
+
+            top_kws = " OR ".join(_format_kw_query(k) for k in keywords[:5])
+            site_batch = 5
+            for i in range(0, len(GOLDMINE_SITES), site_batch):
+                s_expr = " OR ".join(f"site:{s}" for s in GOLDMINE_SITES[i : i + site_batch])
+                combined = f"({s_expr}) ({top_kws})"
+                if combined not in queries:
+                    queries.append(combined)
+
+    if not queries and client_cfg.get("name"):
+        queries.append(f'"{client_cfg["name"]}"')
+
+    return queries
+
+
+def _feed_matches_target_sites(feed_url: str, target_sites: list[str]) -> bool:
+    """Return True if target_sites is empty or feed_url belongs to one of target_sites."""
+    if not target_sites:
+        return True
+    lower_url = (feed_url or "").lower()
+    return any(site.lower().strip() in lower_url for site in target_sites if site.strip())
+
+
 def run_ingestion(
     client_cfg: dict[str, Any],
     max_per_source: int = 10,
@@ -400,23 +529,32 @@ def run_ingestion(
     raw_articles: list[Article] = []
     anomalies: list[Anomaly] = []
 
-    for query in client_cfg.get("google_news_queries", []):
+    queries = build_dynamic_queries(client_cfg)
+    target_sites = [
+        s.strip().removeprefix("https://").removeprefix("http://").strip("/")
+        for s in client_cfg.get("target_websites", [])
+        if s.strip()
+    ]
+
+    for query in queries:
         found, errs = fetch_google_news_rss(
             query,
             language=language,
             max_items=max_per_source,
             time_window=time_window,
         )
-        raw_articles.extend(found)
+        raw_articles.extend(a for a in found if _is_within_window(a.published_at, time_window))
         anomalies.extend(errs)
 
     for feed_cfg in client_cfg.get("rss_feeds", []):
+        if not _feed_matches_target_sites(feed_cfg.get("url", ""), target_sites):
+            continue
         found, errs = fetch_rss_feed(feed_cfg, max_items=max_per_source)
         raw_articles.extend(a for a in found if _is_within_window(a.published_at, time_window))
         anomalies.extend(errs)
 
     if use_gdelt:
-        for query in client_cfg.get("google_news_queries", [])[:1]:
+        for query in queries[:1]:
             found, errs = fetch_gdelt_articles(query, language=language, max_items=max_per_source)
             raw_articles.extend(a for a in found if _is_within_window(a.published_at, time_window))
             anomalies.extend(errs)
@@ -434,7 +572,8 @@ def run_ingestion(
     if extract_full_text:
         for art in unique_articles:
             updated_art, err = extract_article_content(art)
-            processed.append(updated_art)
+            if _is_within_window(updated_art.published_at, time_window):
+                processed.append(updated_art)
             if err:
                 anomalies.append(err)
     else:

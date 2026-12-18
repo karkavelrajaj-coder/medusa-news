@@ -1,4 +1,4 @@
-"""Load client profiles and configuration from config/clients.yaml."""
+"""Load and save client profiles and configuration from config/clients.yaml."""
 
 from pathlib import Path
 from typing import Any
@@ -18,3 +18,13 @@ def load_clients(config_path: Path = CLIENTS_CONFIG_PATH) -> dict[str, dict[str,
     with config_path.open("r", encoding="utf-8") as fh:
         payload = yaml.safe_load(fh) or {}
     return payload.get("clients", {})
+
+
+def save_clients(clients: dict[str, dict[str, Any]], config_path: Path = CLIENTS_CONFIG_PATH) -> bool:
+    """Persist client profiles to config/clients.yaml when filesystem is writable."""
+    try:
+        with config_path.open("w", encoding="utf-8") as fh:
+            yaml.safe_dump({"clients": clients}, fh, allow_unicode=True, sort_keys=False)
+        return True
+    except Exception:
+        return False

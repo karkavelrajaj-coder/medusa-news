@@ -1,0 +1,288 @@
+"""MEDUSA® Master Super-Admin Console (/admin) — Tenants, Users & Multi-DB DDL/DML/DQL."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from src.auth_db import (  # noqa: E402
+    MASTER_DB_PATH,
+    create_or_update_user,
+    create_tenant,
+    delete_user,
+    hash_password,
+    init_master_db,
+    list_tenants,
+    list_users,
+)
+from src.config_loader import ASSETS_DIR  # noqa: E402
+
+st.set_page_config(
+    page_title="MEDUSA® Master Admin Console",
+    page_icon=str(ASSETS_DIR / "medusa_logo.png") if (ASSETS_DIR / "medusa_logo.png").exists() else "🛠️",
+    layout="wide",
+)
+
+
+def _load_dotenv() -> dict[str, str]:
+    env_path = ROOT_DIR / ".env"
+    values: dict[str, str] = {}
+    if not env_path.exists():
+        return values
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        values[k.strip()] = v.strip().strip('"').strip("'")
+    return values
+
+
+_DOTENV = _load_dotenv()
+
+
+def _get_secret(key: str, default: str = "") -> str:
+    if _DOTENV.get(key):
+        return _DOTENV[key]
+    if os.environ.get(key):
+        return os.environ[key]
+    try:
+        val = st.secrets.get(key, "")
+        return str(val) if val else default
+    except Exception:
+        return default
+
+
+# --- Header ---
+col_logo, col_title = st.columns([1, 7])
+with col_logo:
+    logo_file = ASSETS_DIR / "medusa_logo.png"
+    if logo_file.exists():
+        st.image(str(logo_file), width=80)
+with col_title:
+    st.title("MEDUSA® Master Admin — Tenants, Users & DB Console")
+    st.caption("Provision New Client Workspaces, Manage Accounts & Execute DDL / DML / DQL")
+
+# --- Super-Admin Auth Gate ---
+super_user = _get_secret("SUPERADMIN_USERNAME", "superadmin")
+super_pass = _get_secret("SUPERADMIN_PASSWORD", "aurexus2026")
+
+if "superadmin_authed" not in st.session_state:
+    st.session_state["superadmin_authed"] = False
+
+if not st.session_state["superadmin_authed"]:
+    st.markdown(
+        "<style>[data-testid='stSidebar'], [data-testid='stSidebarCollapsedControl'], "
+        "[data-testid='stAppDeployButton'] { display: none !important; }</style>",
+        unsafe_allow_html=True,
+    )
+    _, c_mid, _ = st.columns([1.2, 1.6, 1.2])
+    with c_mid:
+        with st.form("admin_login_form"):
+            st.subheader("Super-Admin Sign In")
+            u_in = st.text_input("Username")
+            p_in = st.text_input("Password", type="password")
+            sub = st.form_submit_button("Sign In to /admin", type="primary", use_container_width=True)
+        if sub:
+            if u_in == super_user and p_in == super_pass:
+                st.session_state["superadmin_authed"] = True
+                st.rerun()
+            else:
+                st.error("Invalid super-admin credentials.")
+    st.stop()
+
+init_master_db()
+tenants_list = list_tenants(only_active=False)
+
+with st.sidebar:
+    st.success(f"Signed in as **{super_user}**")
+    db_choices = {"master_auth": f"Master Auth DB ({MASTER_DB_PATH.name})"}
+    for tn in tenants_list:
+        db_choices[tn["id"]] = f"Tenant: {tn['name']} ({tn['id']}.db)"
+
+    selected_db_key = st.selectbox(
+        "Target Database",
+        options=list(db_choices.keys()),
+        format_func=lambda k: db_choices[k],
+    )
+    if st.button("🚪 Sign Out (/admin)", use_container_width=True):
+        st.session_state["superadmin_authed"] = False
+        st.rerun()
+
+
+def _resolve_db_path(db_key: str) -> Path:
+    if db_key == "master_auth":
+        return MASTER_DB_PATH
+    for tn in tenants_list:
+        if tn["id"] == db_key:
+            p = Path(tn["db_path"])
+            return p if p.is_absolute() else (ROOT_DIR / p)
+    return MASTER_DB_PATH
+
+
+active_db_path = _resolve_db_path(selected_db_key)
+st.info(f"**Inspecting Database:** `{active_db_path}`")
+
+
+def _get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(active_db_path), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _list_tables() -> list[str]:
+    with _get_conn() as conn:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).fetchall()
+    return [r[0] for r in rows]
+
+
+tab_tenants, tab_browser, tab_sql, tab_profiles = st.tabs(
+    [
+        "🏢 Tenants & Users Provisioning",
+        "📋 Table Browser & Visual Editor (DML)",
+        "💻 SQL Console (DQL / DML / DDL)",
+        "👥 Tenant Profiles Quick View",
+    ]
+)
+
+with tab_tenants:
+    c_left, c_right = st.columns(2)
+    with c_left:
+        st.subheader("1. Create New Client Workspace (Tenant + DB)")
+        with st.form("create_tenant_form"):
+            t_name = st.text_input("Client / Organization Name", placeholder="e.g., LVMH or Ville de Lyon")
+            t_lang = st.selectbox("Default Language", options=["fr", "en"])
+            t_kws = st.text_input("Initial Keywords (comma-separated)", placeholder="Defaults to Client Name")
+            t_secs = st.text_input("Initial Sections (comma-separated)", value="Actualités Client, Concurrents, Tendances")
+            t_sites = st.text_input("Target Websites (optional, comma-separated)", placeholder="Leave empty = all web")
+            t_sub = st.form_submit_button("➕ Create Client & Isolated DB", type="primary", use_container_width=True)
+        if t_sub and t_name.strip():
+            new_tid = create_tenant(
+                name=t_name.strip(),
+                default_language=t_lang,
+                initial_keywords=[k.strip() for k in t_kws.split(",") if k.strip()],
+                initial_sections=[s.strip() for s in t_secs.split(",") if s.strip()],
+                target_websites=[w.strip() for w in t_sites.split(",") if w.strip()],
+                created_by=super_user,
+            )
+            st.success(f"Created tenant `{new_tid}` with isolated DB `data/tenants/{new_tid}.db`!")
+            st.rerun()
+
+    with c_right:
+        st.subheader("2. Create / Update User Login")
+        with st.form("create_user_form"):
+            u_name = st.text_input("Username", placeholder="e.g., LVMH_user1 or manager3")
+            u_pass = st.text_input("Password (leave blank to keep existing)", type="password")
+            u_role = st.selectbox(
+                "Role",
+                options=["client_user", "global_manager"],
+                format_func=lambda r: "Client User (Locked to 1 Tenant)" if r == "client_user" else "Global Manager (All Clients)",
+            )
+            t_opts = [tn["id"] for tn in tenants_list]
+            u_tid = st.selectbox("Assigned Tenant (for Client User)", options=t_opts)
+            u_active = st.checkbox("Active", value=True)
+            u_sub = st.form_submit_button("💾 Save User Account", type="primary", use_container_width=True)
+        if u_sub and u_name.strip():
+            try:
+                create_or_update_user(u_name.strip(), u_pass, u_role, u_tid, is_active=u_active)
+                st.success(f"Saved user `{u_name.strip()}` ({u_role})!")
+                st.rerun()
+            except Exception as exc:
+                st.error(str(exc))
+
+    st.divider()
+    c_t_tbl, c_u_tbl = st.columns(2)
+    with c_t_tbl:
+        st.markdown("**Registered Client Tenants**")
+        st.dataframe(pd.DataFrame(tenants_list), use_container_width=True)
+    with c_u_tbl:
+        st.markdown("**Registered Users (`master_auth.db`)**")
+        users_df = pd.DataFrame(list_users())
+        st.dataframe(users_df, use_container_width=True)
+        if not users_df.empty:
+            del_u = st.selectbox("Delete User", options=users_df["username"].tolist())
+            if st.button("🗑️ Delete Selected User"):
+                delete_user(del_u)
+                st.success(f"Deleted `{del_u}`.")
+                st.rerun()
+
+with tab_browser:
+    tables = _list_tables()
+    if not tables:
+        st.warning("No tables found in selected database.")
+    else:
+        c_t1, c_t2 = st.columns([2, 1])
+        with c_t1:
+            sel_table = st.selectbox("Select Table", options=tables)
+        with c_t2:
+            row_limit = st.number_input("Row Limit", min_value=10, max_value=5000, value=300, step=50)
+
+        with _get_conn() as conn:
+            schema_df = pd.DataFrame([dict(r) for r in conn.execute(f'PRAGMA table_info("{sel_table}")').fetchall()])
+            data_df = pd.read_sql_query(f'SELECT * FROM "{sel_table}" LIMIT {int(row_limit)}', conn)
+
+        with st.expander("Table Schema (Columns & Types)", expanded=False):
+            st.dataframe(schema_df, use_container_width=True)
+
+        edited_df = st.data_editor(data_df, num_rows="dynamic", use_container_width=True, key=f"ed_{selected_db_key}_{sel_table}")
+        if st.button("💾 Save Table Changes (Commit DML)", type="primary"):
+            try:
+                save_df = edited_df.copy()
+                if selected_db_key == "master_auth" and sel_table == "users" and "password" in save_df.columns:
+                    save_df["password_hash"] = save_df["password"].apply(
+                        lambda p: hash_password(str(p)) if pd.notnull(p) and str(p).strip() else ""
+                    )
+                with _get_conn() as conn:
+                    conn.execute(f'DELETE FROM "{sel_table}"')
+                    if not save_df.empty:
+                        cols = list(save_df.columns)
+                        placeholders = ", ".join(["?"] * len(cols))
+                        col_sql = ", ".join(f'"{c}"' for c in cols)
+                        conn.executemany(
+                            f'INSERT INTO "{sel_table}" ({col_sql}) VALUES ({placeholders})',
+                            save_df.where(pd.notnull(save_df), None).values.tolist(),
+                        )
+                    conn.commit()
+                st.success(f"Saved {len(save_df)} row(s) to `{sel_table}`!")
+            except Exception as exc:
+                st.error(f"Error saving changes: {exc}")
+
+with tab_sql:
+    st.subheader(f"Execute SQL on `{active_db_path.name}` (SELECT / INSERT / UPDATE / DELETE / CREATE / ALTER / DROP)")
+    if "master_sql" not in st.session_state:
+        st.session_state["master_sql"] = "SELECT name, type, sql FROM sqlite_master WHERE type='table';"
+    sql_input = st.text_area("SQL Statement(s)", key="master_sql", height=160)
+    if st.button("▶️ Execute SQL", type="primary"):
+        try:
+            with _get_conn() as conn:
+                trimmed = sql_input.strip()
+                upper = trimmed.upper()
+                if upper.startswith(("SELECT", "PRAGMA", "WITH")):
+                    res_df = pd.read_sql_query(trimmed, conn)
+                    st.success(f"Returned {len(res_df)} row(s).")
+                    st.dataframe(res_df, use_container_width=True)
+                else:
+                    conn.executescript(trimmed)
+                    conn.commit()
+                    st.success("SQL script executed successfully!")
+        except Exception as exc:
+            st.error(f"SQL Error: {exc}")
+
+with tab_profiles:
+    if selected_db_key == "master_auth":
+        st.info("Select a specific Tenant Database in the sidebar to inspect its `clients` profiles.")
+    else:
+        with _get_conn() as conn:
+            if "clients" in _list_tables():
+                st.dataframe(pd.read_sql_query("SELECT * FROM clients ORDER BY id", conn), use_container_width=True)

@@ -57,8 +57,9 @@ def render_html_newsletter(
             grouped[sec] = []
             for a in sec_items:
                 item = a.to_dict()
+                item["url"] = _safe_url(a.url)
                 item["highlighted_summary"] = _highlight_keywords_html(
-                    a.ai_summary or a.summary_snippet or a.title,
+                    _safe_summary(a),
                     a.matched_keywords,
                 )
                 grouped[sec].append(item)
@@ -89,6 +90,26 @@ def render_html_newsletter(
     )
 
 
+def _safe_summary(a: Article) -> str:
+    """Return clean summary, stripping any leaked cookie-consent text."""
+    text = (a.ai_summary or a.summary_snippet or "").strip()
+    lower = text.lower()
+    if "deliver and maintain google services" in lower or "before you continue to google" in lower:
+        return a.title
+    return text
+
+
+def _safe_url(url: str) -> str:
+    """Avoid exporting consent.google.com wrapper URLs if present."""
+    if "consent.google." in (url or "").lower() and "continue=" in url:
+        from urllib.parse import parse_qs, unquote, urlparse
+
+        qs = parse_qs(urlparse(url).query)
+        if qs.get("continue"):
+            return unquote(qs["continue"][0])
+    return url
+
+
 def export_markdown(
     articles: list[Article],
     client_cfg: dict[str, Any],
@@ -112,9 +133,9 @@ def export_markdown(
         lines.append("")
         for a in sec_items:
             kw_str = ", ".join(a.matched_keywords) if a.matched_keywords else "—"
-            lines.append(f"### [{a.title}]({a.url})")
+            lines.append(f"### [{a.title}]({_safe_url(a.url)})")
             lines.append(f"- **Source:** {a.source} | **Date:** {a.published_at or 'N/A'} | **Ton:** {a.sentiment} | **Mots-clés:** {kw_str}")
-            lines.append(f"- {a.ai_summary or a.summary_snippet}")
+            lines.append(f"- {_safe_summary(a)}")
             lines.append("")
     return "\n".join(lines).strip() + "\n"
 
@@ -135,8 +156,8 @@ def export_excel_bytes(articles: list[Article], anomalies: list[Anomaly]) -> byt
             "Polémique": a.is_polemic,
             "Paywall": a.paywalled,
             "Mots-clés": ", ".join(a.matched_keywords),
-            "Résumé": a.ai_summary or a.summary_snippet,
-            "URL": a.url,
+            "Résumé": _safe_summary(a),
+            "URL": _safe_url(a.url),
         }
         for a in articles
     ]
@@ -160,5 +181,12 @@ def export_excel_bytes(articles: list[Article], anomalies: list[Anomaly]) -> byt
 
 def export_csv_bytes(articles: list[Article]) -> bytes:
     """Export articles list as UTF-8 CSV bytes."""
-    rows = [a.to_dict() for a in articles]
+    rows = []
+    for a in articles:
+        d = a.to_dict()
+        d["url"] = _safe_url(d.get("url", ""))
+        d["ai_summary"] = _safe_summary(a)
+        if "deliver and maintain google services" in (d.get("full_text") or "").lower():
+            d["full_text"] = ""
+        rows.append(d)
     return pd.DataFrame(rows).to_csv(index=False).encode("utf-8-sig")

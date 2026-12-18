@@ -1,1 +1,1 @@
-"""Medusa News core package."""
+"""MEDUSA® News Master multi-tenant package."""

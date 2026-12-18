@@ -9,11 +9,94 @@ from typing import Any
 
 from src.models import Article
 
+POSITIVE_TERMS = (
+    "récompensé",
+    "récompense",
+    "inauguration",
+    "inauguré",
+    "succès",
+    "investissement",
+    "investir",
+    "soutien",
+    "soutient",
+    "hausse",
+    "record",
+    "labellisé",
+    "fiers",
+    "fier",
+    "lancement",
+    "modernisation",
+    "valorisation",
+    "partenariat",
+    "attractivité",
+    "progrès",
+    "réussite",
+    "award",
+    "growth",
+    "success",
+    "launch",
+    "innovation",
+)
+
+NEGATIVE_TERMS = (
+    "polémique",
+    "blocage",
+    "bloquant",
+    "critique",
+    "baisse",
+    "grève",
+    "incendie",
+    "plainte",
+    "fraude",
+    "opposition",
+    "crise",
+    "retard",
+    "gabegie",
+    "détruites",
+    "détruit",
+    "pillage",
+    "perquisition",
+    "écarté",
+    "scandale",
+    "menace",
+    "fermeture",
+    "difficultés",
+    "strike",
+    "crisis",
+    "lawsuit",
+    "scandal",
+)
+
+POLEMIC_TERMS = (
+    "polémique",
+    "scandale",
+    "fraude",
+    "perquisition",
+    "plainte",
+    "grève",
+    "gabegie",
+    "pillage",
+)
+
 
 def _normalize_text(text: str) -> str:
     """Lowercase and strip punctuation/extra spaces for similarity comparison."""
     cleaned = re.sub(r"[^\w\s]", " ", (text or "").lower())
     return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _heuristic_sentiment(text_blob: str) -> tuple[str, bool]:
+    """Classify Positif / Neutre / Négatif and polemic flag using FR/EN press terms."""
+    lower = (text_blob or "").lower()
+    pos_hits = sum(1 for term in POSITIVE_TERMS if term in lower)
+    neg_hits = sum(1 for term in NEGATIVE_TERMS if term in lower)
+    is_polemic = any(term in lower for term in POLEMIC_TERMS)
+
+    if neg_hits > pos_hits:
+        return "Négatif", is_polemic
+    if pos_hits > neg_hits:
+        return "Positif", is_polemic
+    return "Neutre", is_polemic
 
 
 def deduplicate_articles(
@@ -41,7 +124,6 @@ def deduplicate_articles(
             if title_sim >= title_threshold or body_sim >= 0.85:
                 is_dup = True
                 removed += 1
-                # Prefer non-paywalled or longer full text
                 existing_len = len(existing.full_text or existing.summary_snippet)
                 cand_len = len(candidate.full_text or candidate.summary_snippet)
                 if (existing.paywalled and not candidate.paywalled) or (cand_len > existing_len + 150):
@@ -60,15 +142,18 @@ def match_keywords(article: Article, keywords: list[str]) -> list[str]:
     seen: set[str] = set()
     matched: list[str] = []
     for kw in keywords:
-        low = kw.lower()
-        if low not in seen and low in haystack:
+        low = kw.lower().strip()
+        if not low or low in seen:
+            continue
+        words = [w for w in re.split(r"\s+", low) if len(w) >= 3]
+        if low in haystack or (len(words) > 1 and all(w in haystack for w in words)):
             seen.add(low)
             matched.append(kw)
     return matched
 
 
 def _heuristic_analyze(article: Article, client_cfg: dict[str, Any]) -> Article:
-    """Zero-API fallback for relevance scoring, sectioning, and summarization."""
+    """Zero-API fallback for relevance scoring, sectioning, sentiment, and summarization."""
     keywords = client_cfg.get("keywords", [])
     sections = client_cfg.get("sections", ["Actualités"])
     excludes = client_cfg.get("exclude_patterns", [])
@@ -79,7 +164,6 @@ def _heuristic_analyze(article: Article, client_cfg: dict[str, Any]) -> Article:
     text_blob = (article.full_text or article.summary_snippet or "").strip()
     lower_blob = f"{article.title} {text_blob}".lower()
 
-    # Check exclusion rules (e.g., simple agenda mentions)
     excluded = any(pat.lower() in lower_blob for pat in excludes) if excludes else False
 
     if matched:
@@ -93,7 +177,6 @@ def _heuristic_analyze(article: Article, client_cfg: dict[str, Any]) -> Article:
     article.relevance_score = round(score, 2)
     article.is_selected = score >= 0.40
 
-    # Assign best matching section by simple keyword overlap, else first section
     best_section = sections[0] if sections else "Général"
     best_hits = 0
     for sec in sections:
@@ -104,7 +187,6 @@ def _heuristic_analyze(article: Article, client_cfg: dict[str, Any]) -> Article:
             best_section = sec
     article.section = best_section
 
-    # Build concise summary from first 2-3 sentences
     if text_blob:
         sentences = re.split(r"(?<=[.!?])\s+", text_blob)
         summary = " ".join(sentences[:3]).strip()
@@ -112,44 +194,63 @@ def _heuristic_analyze(article: Article, client_cfg: dict[str, Any]) -> Article:
     else:
         article.ai_summary = article.title
 
-    article.sentiment = "Neutre"
+    sentiment, is_polemic = _heuristic_sentiment(f"{article.title} {text_blob[:1200]}")
+    article.sentiment = sentiment
+    article.is_polemic = is_polemic
     return article
 
 
-def _build_llm_prompt(article: Article, client_cfg: dict[str, Any]) -> str:
-    """Build structured JSON analysis prompt for an article."""
+def _build_batch_llm_prompt(batch: list[Article], client_cfg: dict[str, Any]) -> str:
+    """Build structured JSON-array analysis prompt for a batch of articles."""
     sections = client_cfg.get("sections", [])
     keywords = client_cfg.get("keywords", [])
     excludes = client_cfg.get("exclude_patterns", [])
     lang_label = "French" if client_cfg.get("language", "fr") == "fr" else "English"
-    body = (article.full_text or article.summary_snippet or article.title)[:3500]
+
+    items_payload = [
+        {
+            "id": art.id,
+            "title": art.title,
+            "source": art.source,
+            "published": art.published_at,
+            "content": (art.full_text or art.summary_snippet or art.title)[:1800],
+        }
+        for art in batch
+    ]
 
     return f"""You are a senior media-monitoring analyst for "{client_cfg.get('name', 'Client')}".
-Analyze the following article and return ONLY valid JSON (no markdown fences) with these exact keys:
-- "relevance_score": float between 0.0 and 1.0 (1.0 = directly about the client/target topics; <0.4 = off-topic, false positive, or excluded)
+Analyze the following {len(batch)} articles and return ONLY a valid JSON array (no markdown fences, no commentary).
+Each element in the array MUST correspond to an input article and contain these exact keys:
+- "id": string (exact matching id from input)
+- "relevance_score": float between 0.0 and 1.0 (1.0 = directly about the client/target topics; <0.4 = off-topic or excluded)
 - "section": string, MUST be one of {json.dumps(sections, ensure_ascii=False)}
-- "sentiment": string, MUST be one of ["Positif", "Neutre", "Critique"]
-- "is_polemic": boolean (true if the article covers a controversy, scandal, or polemic requiring human review)
-- "cluster_topic": short 2-4 word topic label to group related articles together
+- "sentiment": string, MUST be one of ["Positif", "Neutre", "Négatif"]
+- "is_polemic": boolean (true if controversy, scandal, strike, or polemic requiring human review)
+- "cluster_topic": short 2-4 word topic label to group related articles
 - "ai_summary": concise 3-4 line factual summary written in {lang_label}
 
 Target keywords: {json.dumps(keywords, ensure_ascii=False)}
 Exclude rules: {json.dumps(excludes, ensure_ascii=False)}
 
-Article Title: {article.title}
-Source: {article.source}
-Published: {article.published_at}
-Content:
-{body}
+Articles:
+{json.dumps(items_payload, ensure_ascii=False)}
 """
 
 
-def _parse_llm_json(raw_text: str) -> dict[str, Any]:
-    """Extract JSON object from LLM response text safely."""
+def _parse_llm_json_list(raw_text: str) -> list[dict[str, Any]]:
+    """Extract a JSON array from LLM response text safely."""
     cleaned = raw_text.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
-    return json.loads(cleaned)
+    try:
+        parsed = json.loads(cleaned)
+        return parsed if isinstance(parsed, list) else [parsed]
+    except Exception:
+        match = re.search(r"\[.*\]", cleaned, flags=re.DOTALL)
+        if match:
+            parsed = json.loads(match.group(0))
+            return parsed if isinstance(parsed, list) else [parsed]
+        raise
 
 
 def _call_gemini(prompt: str, api_key: str, model: str = "gemini-2.5-flash") -> str:
@@ -180,42 +281,51 @@ def analyze_articles(
     provider: str = "heuristic",
     api_key: str = "",
     min_relevance: float = 0.40,
+    batch_size: int = 6,
 ) -> tuple[list[Article], dict[str, Any]]:
-    """Deduplicate, score, classify, and summarize articles."""
+    """Deduplicate, score, classify, and summarize articles (batched LLM + safe heuristic fallback)."""
     deduped, removed_dups = deduplicate_articles(articles)
     sections = client_cfg.get("sections", ["Actualités"])
     keywords = client_cfg.get("keywords", [])
 
-    analyzed: list[Article] = []
-    ai_errors = 0
-
     for art in deduped:
         art.matched_keywords = match_keywords(art, keywords)
 
-        if provider in ("gemini", "groq") and api_key:
-            try:
-                prompt = _build_llm_prompt(art, client_cfg)
-                raw = _call_gemini(prompt, api_key) if provider == "gemini" else _call_groq(prompt, api_key)
-                data = _parse_llm_json(raw)
+    analyzed: list[Article] = []
+    ai_errors = 0
 
-                art.relevance_score = round(float(data.get("relevance_score", 0.5)), 2)
-                sec = data.get("section", "")
-                art.section = sec if sec in sections else (sections[0] if sections else "Général")
-                sent = data.get("sentiment", "Neutre")
-                art.sentiment = sent if sent in ("Positif", "Neutre", "Critique") else "Neutre"
-                art.is_polemic = bool(data.get("is_polemic", False))
-                art.cluster_id = str(data.get("cluster_topic", "")).strip()
-                art.ai_summary = str(data.get("ai_summary", "")).strip() or art.summary_snippet
-                art.is_selected = art.relevance_score >= min_relevance
-                analyzed.append(art)
-                continue
+    if provider in ("gemini", "groq") and api_key:
+        for i in range(0, len(deduped), batch_size):
+            batch = deduped[i : i + batch_size]
+            try:
+                prompt = _build_batch_llm_prompt(batch, client_cfg)
+                raw = _call_gemini(prompt, api_key) if provider == "gemini" else _call_groq(prompt, api_key)
+                results = _parse_llm_json_list(raw)
+                by_id = {str(item.get("id", "")): item for item in results if isinstance(item, dict)}
+
+                for art in batch:
+                    data = by_id.get(art.id)
+                    if not data:
+                        analyzed.append(_heuristic_analyze(art, client_cfg))
+                        continue
+                    art.relevance_score = round(float(data.get("relevance_score", 0.5)), 2)
+                    sec = data.get("section", "")
+                    art.section = sec if sec in sections else (sections[0] if sections else "Général")
+                    sent = data.get("sentiment", "Neutre")
+                    art.sentiment = sent if sent in ("Positif", "Neutre", "Négatif") else "Neutre"
+                    art.is_polemic = bool(data.get("is_polemic", False))
+                    art.cluster_id = str(data.get("cluster_topic", "")).strip()
+                    art.ai_summary = str(data.get("ai_summary", "")).strip() or art.summary_snippet
+                    art.is_selected = art.relevance_score >= min_relevance
+                    analyzed.append(art)
             except Exception:
                 ai_errors += 1
+                for art in batch:
+                    analyzed.append(_heuristic_analyze(art, client_cfg))
+    else:
+        for art in deduped:
+            analyzed.append(_heuristic_analyze(art, client_cfg))
 
-        # Fallback to heuristic analysis if provider is heuristic or API call fails
-        analyzed.append(_heuristic_analyze(art, client_cfg))
-
-    # Sort selected articles by section order, cluster_id, and relevance_score desc
     section_rank = {sec: i for i, sec in enumerate(sections)}
     analyzed.sort(
         key=lambda a: (
