@@ -23,6 +23,8 @@ from src.auth_db import (  # noqa: E402
     init_master_db,
     list_tenants,
     list_users,
+    load_liveliness_summary,
+    load_user_activity,
 )
 from src.config_loader import ASSETS_DIR  # noqa: E402
 
@@ -147,9 +149,10 @@ def _list_tables() -> list[str]:
     return [r[0] for r in rows]
 
 
-tab_tenants, tab_browser, tab_sql, tab_profiles = st.tabs(
+tab_tenants, tab_liveliness, tab_browser, tab_sql, tab_profiles = st.tabs(
     [
         "🏢 Tenants & Users Provisioning",
+        "📈 Client Liveliness & Usage",
         "📋 Table Browser & Visual Editor (DML)",
         "💻 SQL Console (DQL / DML / DDL)",
         "👥 Tenant Profiles Quick View",
@@ -216,6 +219,57 @@ with tab_tenants:
                 delete_user(del_u)
                 st.success(f"Deleted `{del_u}`.")
                 st.rerun()
+
+with tab_liveliness:
+    st.subheader("Client Liveliness & Page Usage Analytics")
+    summary_rows = load_liveliness_summary()
+    logs_rows = load_user_activity(limit=500)
+
+    if summary_rows:
+        sum_df = pd.DataFrame(summary_rows)
+        active_users = int((sum_df["last_active_at"].fillna("") != "").sum())
+        c_k1, c_k2, c_k3 = st.columns(3)
+        c_k1.metric("Total Registered Users", len(sum_df))
+        c_k2.metric("Users Active at Least Once", active_users)
+        c_k3.metric("Total Recorded Events", len(logs_rows))
+
+        st.markdown("**Per-User Last Seen & Last Page Used**")
+        st.dataframe(sum_df, use_container_width=True)
+
+    if logs_rows:
+        logs_df = pd.DataFrame(logs_rows)
+        c_f1, c_f2 = st.columns(2)
+        with c_f1:
+            filter_tenant = st.multiselect(
+                "Filter by Tenant",
+                options=sorted([t_val for t_val in logs_df["tenant_id"].unique() if t_val]),
+            )
+        with c_f2:
+            filter_user = st.multiselect(
+                "Filter by User",
+                options=sorted(logs_df["username"].unique().tolist()),
+            )
+        filtered_logs = logs_df.copy()
+        if filter_tenant:
+            filtered_logs = filtered_logs[filtered_logs["tenant_id"].isin(filter_tenant)]
+        if filter_user:
+            filtered_logs = filtered_logs[filtered_logs["username"].isin(filter_user)]
+
+        page_views = filtered_logs[filtered_logs["action_type"] == "page_view"]
+        if not page_views.empty:
+            st.markdown("**Most Visited Pages**")
+            st.bar_chart(page_views["page_name"].value_counts())
+
+        st.markdown("**Recent Activity Audit Log**")
+        st.dataframe(filtered_logs, use_container_width=True)
+        st.download_button(
+            "⬇️ Download Activity Log CSV",
+            data=filtered_logs.to_csv(index=False).encode("utf-8-sig"),
+            file_name="client_liveliness_log.csv",
+            mime="text/csv",
+        )
+    else:
+        st.info("No client activity recorded yet. Log in on the main app to see liveliness metrics.")
 
 with tab_browser:
     tables = _list_tables()

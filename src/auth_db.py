@@ -70,15 +70,30 @@ def init_master_db() -> None:
                 role TEXT NOT NULL,           -- 'client_user' or 'global_manager'
                 tenant_id TEXT DEFAULT '',    -- required for client_user, empty for global_manager
                 is_active INTEGER DEFAULT 1,
+                last_login_at TEXT DEFAULT '',
+                last_active_at TEXT DEFAULT '',
+                last_page TEXT DEFAULT '',
                 created_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS user_activity_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                role TEXT DEFAULT '',
+                tenant_id TEXT DEFAULT '',
+                action_type TEXT NOT NULL,   -- login, page_view, run_scan, save_panorama
+                page_name TEXT DEFAULT '',
+                details TEXT DEFAULT '',
+                created_at TEXT NOT NULL
             );
             """
         )
 
-        # Migrate existing users table if 'password' column was not yet present
+        # Migrate existing users table if newer columns were not yet present
         user_cols = [r[1] for r in conn.execute("PRAGMA table_info('users')").fetchall()]
-        if "password" not in user_cols:
-            conn.execute("ALTER TABLE users ADD COLUMN password TEXT DEFAULT ''")
+        for col_name in ("password", "last_login_at", "last_active_at", "last_page"):
+            if col_name not in user_cols:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} TEXT DEFAULT ''")
 
         # Seed default tenants & profiles from tenants_seed.yaml if tenants table is empty
         existing_tenants = conn.execute("SELECT COUNT(*) FROM tenants").fetchone()[0]
@@ -259,3 +274,74 @@ def ensure_tenant_profiles(tenant_id: str) -> dict[str, dict[str, Any]]:
     """Return profiles for a tenant from its isolated DB."""
     t_cfg = get_tenant_db_config(tenant_id)
     return load_clients_from_db(t_cfg)
+
+
+def log_user_activity(
+    username: str,
+    role: str,
+    tenant_id: str,
+    action_type: str,
+    page_name: str = "",
+    details: str = "",
+) -> None:
+    """Record a user login, page view, or key action and update liveliness timestamps."""
+    init_master_db()
+    now = _utc_now()
+    with _get_master_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_activity_logs (username, role, tenant_id, action_type, page_name, details, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (username, role, tenant_id, action_type, page_name, details, now),
+        )
+        if action_type == "login":
+            conn.execute(
+                "UPDATE users SET last_login_at = ?, last_active_at = ? WHERE username = ?",
+                (now, now, username),
+            )
+        elif page_name:
+            conn.execute(
+                "UPDATE users SET last_active_at = ?, last_page = ? WHERE username = ?",
+                (now, page_name, username),
+            )
+        else:
+            conn.execute(
+                "UPDATE users SET last_active_at = ? WHERE username = ?",
+                (now, username),
+            )
+
+
+def load_liveliness_summary() -> list[dict[str, Any]]:
+    """Return per-user liveliness summary (last login, last active, last page, total actions)."""
+    init_master_db()
+    with _get_master_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                u.username,
+                u.role,
+                u.tenant_id,
+                u.is_active,
+                u.last_login_at,
+                u.last_active_at,
+                u.last_page,
+                COUNT(l.id) AS total_actions
+            FROM users u
+            LEFT JOIN user_activity_logs l ON u.username = l.username
+            GROUP BY u.username
+            ORDER BY u.last_active_at DESC, u.username ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def load_user_activity(limit: int = 300) -> list[dict[str, Any]]:
+    """Return recent user activity logs."""
+    init_master_db()
+    with _get_master_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM user_activity_logs ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [dict(r) for r in rows]
