@@ -14,9 +14,9 @@ flowchart TD
     B -->|global_manager<br/>e.g. ceo_admin / manager1 / manager2| D["Client Workspace Switcher<br/>(Switch across AD38, Champagne, AureXus, Future Clients)"]
     D --> C
 
-    C --> E["3. Tenant-Isolated Dashboard<br/>• Add/Remove Profiles, Keywords, Sections, Websites<br/>• Run Press Scan (Google News + Goldmine + RSS)<br/>• Batched AI / FR-EN Sentiment Lexicon<br/>• 5 Tabs: Validation, Export, Archive/Reopen, Stats, Health"]
+    C --> E["3. Tenant-Isolated Dashboard<br/>• Add/Remove Profiles, Keywords, Sections, Websites<br/>• Background Scan Thread (Uninterruptible by UI Clicks)<br/>• Google News URL Decoder + EU Consent Cookies<br/>• Batched AI / FR-EN Sentiment Lexicon (Positif/Neutre/Négatif)<br/>• 5 Pages: Validation, Export, Archive/Reopen, Stats + Trend, Health"]
 
-    F["/admin Super-Admin Console<br/>(Protected by .env SUPERADMIN)"] --> G["• Create New Client Tenant (auto-creates .db)<br/>• Create/Edit Users (client_user or global_manager)<br/>• Per-DB Table Browser & Full SQL (DDL/DML/DQL)"]
+    F["/admin Super-Admin Console<br/>(Protected by .env SUPERADMIN)"] --> G["• Create New Client Tenant (auto-creates .db)<br/>• Create/Edit Users & Passwords (client_user or global_manager)<br/>• Client Liveliness & Page Usage Analytics<br/>• Per-DB Table Browser & Full SQL (DDL/DML/DQL)"]
 ```
 
 ---
@@ -25,7 +25,7 @@ flowchart TD
 
 | Database File | Purpose | Tables |
 | :--- | :--- | :--- |
-| **`data/master_auth.db`** | Central authentication & tenant registry | `tenants` (`id`, `name`, `db_path`, `default_language`, `is_active`), `users` (`username`, `password_hash`, `role`, `tenant_id`, `is_active`) |
+| **`data/master_auth.db`** | Central authentication, tenant registry & liveliness | `tenants`, `users` (`username`, `password`, `password_hash`, `role`, `tenant_id`, `last_login_at`, `last_active_at`, `last_page`), `user_activity_logs` |
 | **`data/tenants/ad38.db`** | Isolated DB for **Département de l'Isère (AD38)** | `clients`, `articles`, `panoramas`, `saved_searches`, `anomalies` |
 | **`data/tenants/champagne.db`** | Isolated DB for **Champagne** | `clients`, `articles`, `panoramas`, `saved_searches`, `anomalies` |
 | **`data/tenants/aurexus.db`** | Isolated DB for **AureXus** | `clients`, `articles`, `panoramas`, `saved_searches`, `anomalies` |
