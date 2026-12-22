@@ -23,6 +23,11 @@ USER_AGENT = (
     "Chrome/128.0.0.0 Safari/537.36"
 )
 
+EU_CONSENT_COOKIES = {
+    "CONSENT": "YES+cb.20210328-17-p0.fr+FX+999",
+    "SOCS": "CAESHAgBEhJnd3NfMjAyNDAxMDEtMF9SQzIaAmZyIAEaBgiA_LyuBg",
+}
+
 GOLDMINE_SITES = [
     "ledauphine.com",
     "ici.fr",
@@ -332,16 +337,33 @@ def _clean_extracted_text(text: str) -> str:
     return "\n".join(cleaned).strip()
 
 
+def _resolve_google_news_url(url: str) -> str:
+    """Decode news.google.com/rss/articles/... to the real target URL (bypasses EU consent)."""
+    if "news.google.com/rss/articles/" not in (url or ""):
+        return url
+    try:
+        from googlenewsdecoder import gnewsdecoder
+
+        decoded = gnewsdecoder(url, interval=0)
+        if isinstance(decoded, dict) and decoded.get("status") and decoded.get("decoded_url"):
+            return str(decoded["decoded_url"])
+    except Exception:
+        pass
+    return url
+
+
 def extract_article_content(
     article: Article,
     timeout: int = 10,
 ) -> tuple[Article, Anomaly | None]:
     """Fetch full HTML for an article and extract clean text, metadata, and thumbnail."""
-    original_url = article.url
+    original_url = _resolve_google_news_url(article.url)
+    article.url = original_url
     try:
         resp = requests.get(
             article.url,
             headers={"User-Agent": USER_AGENT},
+            cookies=EU_CONSENT_COOKIES,
             allow_redirects=True,
             timeout=timeout,
         )
