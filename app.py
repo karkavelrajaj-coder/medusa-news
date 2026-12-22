@@ -106,15 +106,19 @@ def _boolean_match(article: Article, query: str) -> bool:
 
 
 def _is_current_month(art: Article) -> bool:
+    """Return True if article's publication date (or fetched_at if missing) is in the current month."""
     now = datetime.now()
-    ym_iso = now.strftime("%Y-%m")
-    month_abbr = now.strftime("%b")
-    year_str = now.strftime("%Y")
-    for raw in (art.published_at, art.fetched_at):
-        s = raw or ""
-        if s.startswith(ym_iso) or (month_abbr in s and year_str in s):
-            return True
-    return False
+    raw = (art.published_at or "").strip() or (art.fetched_at or "").strip()
+    if not raw:
+        return False
+    try:
+        dt = parsedate_to_datetime(raw)
+        return dt.year == now.year and dt.month == now.month
+    except Exception:
+        ym_iso = now.strftime("%Y-%m")
+        month_abbr = now.strftime("%b")
+        year_str = now.strftime("%Y")
+        return raw.startswith(ym_iso) or (month_abbr in raw and year_str in raw)
 
 
 # --- Initialize Master Auth DB ---
