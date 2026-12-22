@@ -92,9 +92,10 @@ This evergreen guide covers everything needed for **first-time deployment** and 
    chmod 600 .env
    ```
 
-4. **Configure Systemd Service & Nginx Proxy (Ask IT / Root Admin):**
-   - **Systemd service** (`/etc/systemd/system/news1-streamlit.service`) running on **port `8502`**:
-     ```ini
+4. **Configure Systemd Service & Nginx Proxy (Run as `root` or with `sudo`):**
+   - Create the systemd service file `/etc/systemd/system/news1-streamlit.service` running on **port `8502`**:
+     ```bash
+     sudo tee /etc/systemd/system/news1-streamlit.service > /dev/null << 'EOF'
      [Unit]
      Description=MEDUSA News Master - Streamlit (news1)
      After=network.target
@@ -109,11 +110,24 @@ This evergreen guide covers everything needed for **first-time deployment** and 
      ExecStart=/var/www/vhosts/news1.aurexus.net/venv/bin/streamlit run app.py --server.address 127.0.0.1 --server.port 8502 --server.headless true
      Restart=always
      RestartSec=5
+     KillSignal=SIGINT
+     TimeoutStopSec=30
 
      [Install]
      WantedBy=multi-user.target
+     EOF
      ```
-   - **Nginx reverse proxy** for `https://news1.aurexus.net` (with WebSocket support):
+   - Enable, start, and verify the service:
+     ```bash
+     sudo systemctl daemon-reload
+     sudo systemctl enable --now news1-streamlit
+     sudo systemctl status news1-streamlit
+     curl http://127.0.0.1:8502/_stcore/health
+     ```
+     *(Expected health response: `ok`)*
+
+   - **Nginx Reverse Proxy (with WebSocket support for Streamlit):**
+     In Plesk (**Apache & nginx Settings → Additional nginx directives**) or `/etc/nginx/conf.d/news1.aurexus.net.conf`:
      ```nginx
      location / {
          proxy_pass http://127.0.0.1:8502;
@@ -124,10 +138,9 @@ This evergreen guide covers everything needed for **first-time deployment** and 
          proxy_read_timeout 86400;
      }
      ```
-   - Enable & start:
+     Then test and reload Nginx:
      ```bash
-     systemctl enable --now news1-streamlit
-     nginx -t && systemctl reload nginx
+     sudo nginx -t && sudo systemctl reload nginx
      ```
 
 ---
@@ -140,17 +153,19 @@ Whenever you add a new feature or fix a bug locally:
    - ❌ **NEVER overwrite** `.env`, `data/master_auth.db`, or `data/tenants/*.db`.
 2. **If `requirements.txt` Changed (SSH):**
    ```bash
-   source ~/../venv/bin/activate
-   pip install -r ~/httpdocs/requirements.txt
+   source /var/www/vhosts/news1.aurexus.net/venv/bin/activate
+   pip install -r /var/www/vhosts/news1.aurexus.net/httpdocs/requirements.txt
    ```
 3. **If a New `.env` Key Was Added (SSH):**
    ```bash
-   cd ~/httpdocs
+   cd /var/www/vhosts/news1.aurexus.net/httpdocs
    grep -q "NEW_KEY" .env || echo "NEW_KEY=value" >> .env
    ```
-4. **Restart the Service (Ask IT / Root Admin):**
+4. **Restart the Service & Check Logs:**
    ```bash
-   systemctl restart news1-streamlit
+   sudo systemctl restart news1-streamlit
+   sudo systemctl status news1-streamlit
+   sudo journalctl -u news1-streamlit -n 50 --no-pager
    ```
    *(Never start a second manual `streamlit` process on port `8502` while `news1-streamlit` is running.)*
 
