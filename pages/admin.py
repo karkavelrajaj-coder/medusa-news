@@ -23,6 +23,8 @@ from src.auth_db import (  # noqa: E402
     init_master_db,
     list_tenants,
     list_users,
+    load_liveliness_summary,
+    load_user_activity,
 )
 from src.config_loader import ASSETS_DIR  # noqa: E402
 
@@ -105,37 +107,20 @@ tenants_list = list_tenants(only_active=False)
 
 with st.sidebar:
     st.success(f"Signed in as **{super_user}**")
-    db_choices = {"master_auth": f"Master Auth DB ({MASTER_DB_PATH.name})"}
-    for tn in tenants_list:
-        db_choices[tn["id"]] = f"Tenant: {tn['name']} ({tn['id']}.db)"
-
-    selected_db_key = st.selectbox(
-        "Target Database",
-        options=list(db_choices.keys()),
-        format_func=lambda k: db_choices[k],
-    )
+    st.caption(f"Database: `{MASTER_DB_PATH.name}`")
     if st.button("🚪 Sign Out (/admin)", use_container_width=True):
         st.session_state["superadmin_authed"] = False
         st.rerun()
 
 
-def _resolve_db_path(db_key: str) -> Path:
-    if db_key == "master_auth":
-        return MASTER_DB_PATH
-    for tn in tenants_list:
-        if tn["id"] == db_key:
-            p = Path(tn["db_path"])
-            return p if p.is_absolute() else (ROOT_DIR / p)
-    return MASTER_DB_PATH
-
-
-active_db_path = _resolve_db_path(selected_db_key)
-st.info(f"**Inspecting Database:** `{active_db_path}`")
+active_db_path = MASTER_DB_PATH
+st.info(f"**Unified Relational Database:** `{active_db_path}` (Foreign Keys: `ON`)")
 
 
 def _get_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(str(active_db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
 
@@ -147,9 +132,10 @@ def _list_tables() -> list[str]:
     return [r[0] for r in rows]
 
 
-tab_tenants, tab_browser, tab_sql, tab_profiles = st.tabs(
+tab_tenants, tab_liveliness, tab_browser, tab_sql, tab_profiles = st.tabs(
     [
         "🏢 Tenants & Users Provisioning",
+        "📈 Client Liveliness & Usage",
         "📋 Table Browser & Visual Editor (DML)",
         "💻 SQL Console (DQL / DML / DDL)",
         "👥 Tenant Profiles Quick View",
@@ -217,6 +203,57 @@ with tab_tenants:
                 st.success(f"Deleted `{del_u}`.")
                 st.rerun()
 
+with tab_liveliness:
+    st.subheader("Client Liveliness & Page Usage Analytics")
+    summary_rows = load_liveliness_summary()
+    logs_rows = load_user_activity(limit=500)
+
+    if summary_rows:
+        sum_df = pd.DataFrame(summary_rows)
+        active_users = int((sum_df["last_active_at"].fillna("") != "").sum())
+        c_k1, c_k2, c_k3 = st.columns(3)
+        c_k1.metric("Total Registered Users", len(sum_df))
+        c_k2.metric("Users Active at Least Once", active_users)
+        c_k3.metric("Total Recorded Events", len(logs_rows))
+
+        st.markdown("**Per-User Last Seen & Last Page Used**")
+        st.dataframe(sum_df, use_container_width=True)
+
+    if logs_rows:
+        logs_df = pd.DataFrame(logs_rows)
+        c_f1, c_f2 = st.columns(2)
+        with c_f1:
+            filter_tenant = st.multiselect(
+                "Filter by Tenant",
+                options=sorted([t_val for t_val in logs_df["tenant_id"].unique() if t_val]),
+            )
+        with c_f2:
+            filter_user = st.multiselect(
+                "Filter by User",
+                options=sorted(logs_df["username"].unique().tolist()),
+            )
+        filtered_logs = logs_df.copy()
+        if filter_tenant:
+            filtered_logs = filtered_logs[filtered_logs["tenant_id"].isin(filter_tenant)]
+        if filter_user:
+            filtered_logs = filtered_logs[filtered_logs["username"].isin(filter_user)]
+
+        page_views = filtered_logs[filtered_logs["action_type"] == "page_view"]
+        if not page_views.empty:
+            st.markdown("**Most Visited Pages**")
+            st.bar_chart(page_views["page_name"].value_counts())
+
+        st.markdown("**Recent Activity Audit Log**")
+        st.dataframe(filtered_logs, use_container_width=True)
+        st.download_button(
+            "⬇️ Download Activity Log CSV",
+            data=filtered_logs.to_csv(index=False).encode("utf-8-sig"),
+            file_name="client_liveliness_log.csv",
+            mime="text/csv",
+        )
+    else:
+        st.info("No client activity recorded yet. Log in on the main app to see liveliness metrics.")
+
 with tab_browser:
     tables = _list_tables()
     if not tables:
@@ -235,22 +272,80 @@ with tab_browser:
         with st.expander("Table Schema (Columns & Types)", expanded=False):
             st.dataframe(schema_df, use_container_width=True)
 
-        edited_df = st.data_editor(data_df, num_rows="dynamic", use_container_width=True, key=f"ed_{selected_db_key}_{sel_table}")
+        # --- Dynamic Column Value Filters (Works for all tables) ---
+        filtered_df = data_df.copy()
+        is_filtered = False
+        with st.expander("🔍 Filter Rows (By Any Column Value or Text)", expanded=False):
+            f_c1, f_c2 = st.columns([1.5, 2])
+            with f_c1:
+                search_txt = st.text_input(
+                    "Quick Text Search (all columns)",
+                    placeholder="Type any keyword...",
+                    key=f"tbl_search_{sel_table}",
+                )
+            with f_c2:
+                filter_cols = st.multiselect(
+                    "Filter by Column(s)",
+                    options=list(data_df.columns),
+                    key=f"tbl_fcols_{sel_table}",
+                )
+
+            if search_txt.strip():
+                is_filtered = True
+                mask = filtered_df.astype(str).apply(
+                    lambda col: col.str.contains(search_txt.strip(), case=False, na=False)
+                ).any(axis=1)
+                filtered_df = filtered_df[mask]
+
+            for f_col in filter_cols:
+                uniq_vals = sorted(filtered_df[f_col].dropna().astype(str).unique().tolist())
+                chosen_vals = st.multiselect(
+                    f"Values for `{f_col}`",
+                    options=uniq_vals,
+                    key=f"tbl_fval_{sel_table}_{f_col}",
+                )
+                if chosen_vals:
+                    is_filtered = True
+                    filtered_df = filtered_df[filtered_df[f_col].astype(str).isin(chosen_vals)]
+
+        st.caption(
+            f"Showing **{len(filtered_df)}** of {len(data_df)} row(s) from `{sel_table}`"
+            + (" *(filtered — only shown rows will be updated on Save)*" if is_filtered else "")
+        )
+
+        edited_df = st.data_editor(
+            filtered_df,
+            num_rows="dynamic",
+            use_container_width=True,
+            key=f"ed_master_{sel_table}",
+        )
         if st.button("💾 Save Table Changes (Commit DML)", type="primary"):
             try:
                 save_df = edited_df.copy()
-                if selected_db_key == "master_auth" and sel_table == "users" and "password" in save_df.columns:
+                if sel_table == "users" and "password" in save_df.columns:
                     save_df["password_hash"] = save_df["password"].apply(
                         lambda p: hash_password(str(p)) if pd.notnull(p) and str(p).strip() else ""
                     )
+                pk_cols = schema_df[schema_df["pk"] > 0].sort_values("pk")["name"].tolist()
                 with _get_conn() as conn:
-                    conn.execute(f'DELETE FROM "{sel_table}"')
+                    if is_filtered and pk_cols:
+                        # Smart partial update: delete only the previously displayed filtered rows, then insert edited_df
+                        where_clause = " AND ".join(f'"{pk}" = ?' for pk in pk_cols)
+                        orig_pks = filtered_df[pk_cols].where(pd.notnull(filtered_df[pk_cols]), None).values.tolist()
+                        if orig_pks:
+                            conn.executemany(f'DELETE FROM "{sel_table}" WHERE {where_clause}', orig_pks)
+                    elif not is_filtered:
+                        conn.execute(f'DELETE FROM "{sel_table}"')
+                    else:
+                        st.warning("This table has no primary key; clear filters before saving.")
+                        st.stop()
+
                     if not save_df.empty:
                         cols = list(save_df.columns)
                         placeholders = ", ".join(["?"] * len(cols))
                         col_sql = ", ".join(f'"{c}"' for c in cols)
                         conn.executemany(
-                            f'INSERT INTO "{sel_table}" ({col_sql}) VALUES ({placeholders})',
+                            f'INSERT OR REPLACE INTO "{sel_table}" ({col_sql}) VALUES ({placeholders})',
                             save_df.where(pd.notnull(save_df), None).values.tolist(),
                         )
                     conn.commit()
@@ -280,9 +375,7 @@ with tab_sql:
             st.error(f"SQL Error: {exc}")
 
 with tab_profiles:
-    if selected_db_key == "master_auth":
-        st.info("Select a specific Tenant Database in the sidebar to inspect its `clients` profiles.")
-    else:
-        with _get_conn() as conn:
-            if "clients" in _list_tables():
-                st.dataframe(pd.read_sql_query("SELECT * FROM clients ORDER BY id", conn), use_container_width=True)
+    st.subheader("All Client Watch Profiles (`client_profiles` table)")
+    with _get_conn() as conn:
+        if "client_profiles" in _list_tables():
+            st.dataframe(pd.read_sql_query("SELECT * FROM client_profiles ORDER BY tenant_id, id", conn), use_container_width=True)

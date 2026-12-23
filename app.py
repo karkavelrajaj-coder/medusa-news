@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 import json
 import os
 from pathlib import Path
@@ -18,12 +19,13 @@ from src.analyzer import analyze_articles, generate_editorial_summary
 from src.auth_db import (
     authenticate_user,
     ensure_tenant_profiles,
-    get_tenant_db_config,
     init_master_db,
     list_tenants,
+    log_user_activity,
 )
 from src.config_loader import ASSETS_DIR
 from src.db import (
+    DEFAULT_DB_CONFIG,
     delete_client_from_db,
     load_archived_articles,
     load_articles_by_ids,
@@ -104,15 +106,19 @@ def _boolean_match(article: Article, query: str) -> bool:
 
 
 def _is_current_month(art: Article) -> bool:
+    """Return True if article's publication date (or fetched_at if missing) is in the current month."""
     now = datetime.now()
-    ym_iso = now.strftime("%Y-%m")
-    month_abbr = now.strftime("%b")
-    year_str = now.strftime("%Y")
-    for raw in (art.published_at, art.fetched_at):
-        s = raw or ""
-        if s.startswith(ym_iso) or (month_abbr in s and year_str in s):
-            return True
-    return False
+    raw = (art.published_at or "").strip() or (art.fetched_at or "").strip()
+    if not raw:
+        return False
+    try:
+        dt = parsedate_to_datetime(raw)
+        return dt.year == now.year and dt.month == now.month
+    except Exception:
+        ym_iso = now.strftime("%Y-%m")
+        month_abbr = now.strftime("%b")
+        year_str = now.strftime("%Y")
+        return raw.startswith(ym_iso) or (month_abbr in raw and year_str in raw)
 
 
 # --- Initialize Master Auth DB ---
@@ -164,6 +170,14 @@ if not st.session_state["auth_user"]:
                 st.session_state["auth_user"] = user_rec
                 st.session_state["articles"] = []
                 st.session_state["anomalies"] = []
+                st.session_state["last_logged_nav"] = None
+                log_user_activity(
+                    user_rec["username"],
+                    user_rec["role"],
+                    user_rec.get("tenant_id", ""),
+                    "login",
+                    page_name="Login",
+                )
                 st.rerun()
             else:
                 st.error(t["login_err"])
@@ -226,7 +240,7 @@ with st.sidebar:
         st.session_state["editorial"] = ""
         st.session_state.pop("selected_client_id", None)
 
-db_cfg = get_tenant_db_config(active_tenant_id)
+db_cfg = DEFAULT_DB_CONFIG
 clients: dict[str, dict] = st.session_state["clients"]
 
 with st.sidebar:
@@ -286,7 +300,7 @@ with st.sidebar:
                 "target_websites": site_list,
                 "rss_feeds": [],
             }
-            save_client_to_db(slug, clients[slug], current_user, db_cfg)
+            save_client_to_db(active_tenant_id, slug, clients[slug], current_user, db_cfg)
             st.session_state["pending_client_id"] = slug
             st.rerun()
         st.stop()
@@ -324,7 +338,7 @@ with st.sidebar:
                 final_kept = kept if kept or not fallback_item else [fallback_item]
                 clients[selected_client_id][list_field] = final_kept
                 client_cfg[list_field] = final_kept
-                save_client_to_db(selected_client_id, clients[selected_client_id], current_user, db_cfg)
+                save_client_to_db(active_tenant_id, selected_client_id, clients[selected_client_id], current_user, db_cfg)
 
             c_in, c_btn = st.columns([3, 1.3])
             with c_in:
@@ -346,7 +360,7 @@ with st.sidebar:
                         if cleaned not in updated:
                             updated.append(cleaned)
                             clients[selected_client_id][list_field] = updated
-                            save_client_to_db(selected_client_id, clients[selected_client_id], current_user, db_cfg)
+                            save_client_to_db(active_tenant_id, selected_client_id, clients[selected_client_id], current_user, db_cfg)
                         st.session_state[p_ms_k] = updated
                         st.session_state[p_in_k] = ""
                         st.rerun()
@@ -376,7 +390,7 @@ with st.sidebar:
     if len(clients) > 1:
         if st.button(t["delete_client_btn"], use_container_width=True):
             clients.pop(selected_client_id, None)
-            delete_client_from_db(selected_client_id, db_cfg)
+            delete_client_from_db(active_tenant_id, selected_client_id, db_cfg)
             st.session_state["pending_client_id"] = list(clients.keys())[0]
             st.rerun()
 
@@ -449,6 +463,7 @@ if "scan_job" not in st.session_state:
 def _run_scan_worker(
     job: dict,
     cfg: dict,
+    tenant_id: str,
     client_id: str,
     max_items: int,
     use_gdelt: bool,
@@ -490,8 +505,8 @@ def _run_scan_worker(
             api_key=api_key,
         )
 
-        save_articles(analyzed, client_id, db_config)
-        save_anomalies(ingest_res.anomalies, client_id, db_config)
+        save_articles(analyzed, tenant_id, client_id, db_config)
+        save_anomalies(ingest_res.anomalies, tenant_id, client_id, db_config)
 
         job["articles"] = analyzed
         job["anomalies"] = ingest_res.anomalies
@@ -519,12 +534,21 @@ if run_btn and not st.session_state["scan_job"].get("running"):
         "ingest_stats": {},
         "ai_stats": {},
     }
+    log_user_activity(
+        current_user,
+        user_role,
+        active_tenant_id,
+        "run_scan",
+        page_name=NAV_KEYS[st.session_state.get("active_nav_idx", 0)] if "NAV_KEYS" in globals() else "Validation & Tri",
+        details=f"profile={selected_client_id}, window={time_window}",
+    )
     st.session_state["scan_job"] = job_state
     worker = threading.Thread(
         target=_run_scan_worker,
         args=(
             job_state,
             scan_cfg,
+            active_tenant_id,
             selected_client_id,
             max_per_source,
             bg_use_gdelt,
@@ -599,6 +623,16 @@ active_nav_idx = st.radio(
     disabled=is_scanning,
 )
 st.session_state["active_nav_idx"] = active_nav_idx
+nav_marker = (active_tenant_id, active_nav_idx)
+if st.session_state.get("last_logged_nav") != nav_marker:
+    st.session_state["last_logged_nav"] = nav_marker
+    log_user_activity(
+        current_user,
+        user_role,
+        active_tenant_id,
+        "page_view",
+        page_name=UI_TEXT["FR"][NAV_KEYS[active_nav_idx]],
+    )
 st.divider()
 
 if active_nav_idx == 0:
@@ -668,7 +702,7 @@ if active_nav_idx == 0:
                     art.ai_summary = new_summary
                     art.is_selected = new_selected
                     art.section = new_section
-                    update_article_selection(art.id, art.is_selected, art.section, art.ai_summary, db_cfg)
+                    update_article_selection(active_tenant_id, art.id, art.is_selected, art.section, art.ai_summary, db_cfg)
 
 elif active_nav_idx == 1:
     if not articles:
@@ -682,8 +716,9 @@ elif active_nav_idx == 1:
         )
 
         if st.button(t["save_panorama_btn"], type="primary"):
-            save_articles(articles, selected_client_id, db_cfg)
+            save_articles(articles, active_tenant_id, selected_client_id, db_cfg)
             save_panorama(
+                active_tenant_id,
                 selected_client_id,
                 client_cfg.get("name", selected_client_id),
                 datetime.now().strftime("%Y-%m-%d"),
@@ -691,6 +726,14 @@ elif active_nav_idx == 1:
                 articles,
                 current_user,
                 db_cfg,
+            )
+            log_user_activity(
+                current_user,
+                user_role,
+                active_tenant_id,
+                "save_panorama",
+                page_name=UI_TEXT["FR"]["tab_newsletter"],
+                details=f"profile={selected_client_id}",
             )
             st.success(t["panorama_saved_msg"])
 
@@ -734,7 +777,7 @@ elif active_nav_idx == 1:
 
 elif active_nav_idx == 2:
     st.subheader(t["archive_title"])
-    archived = load_archived_articles(db_cfg, limit=500)
+    archived = load_archived_articles(active_tenant_id, db_cfg, limit=500)
 
     a_c1, a_c2 = st.columns([2.5, 1])
     with a_c1:
@@ -749,10 +792,10 @@ elif active_nav_idx == 2:
     with s_c2:
         st.write("")
         if st.button(t["archive_save_btn"], use_container_width=True) and save_s_name.strip() and arch_query.strip():
-            save_search(save_s_name.strip(), arch_query.strip(), selected_client_id, current_user, db_cfg)
+            save_search(active_tenant_id, save_s_name.strip(), arch_query.strip(), selected_client_id, current_user, db_cfg)
             st.rerun()
 
-    saved_s = load_saved_searches(db_cfg)
+    saved_s = load_saved_searches(active_tenant_id, db_cfg)
     if saved_s:
         st.caption(
             f"**{t['saved_searches_lbl']}:** "
@@ -781,7 +824,7 @@ elif active_nav_idx == 2:
         )
         st.dataframe(arch_df, use_container_width=True)
 
-    past_pans = load_panoramas(db_cfg, limit=20)
+    past_pans = load_panoramas(active_tenant_id, db_cfg, limit=20)
     if past_pans:
         st.markdown(f"**{t['past_panoramas_lbl']}**")
         st.dataframe(
@@ -805,7 +848,7 @@ elif active_nav_idx == 2:
         except Exception:
             pan_ids = []
 
-        pan_articles = load_articles_by_ids(pan_ids, db_cfg)
+        pan_articles = load_articles_by_ids(active_tenant_id, pan_ids, db_cfg)
         pan_cfg = clients.get(chosen_pan.get("profile_id", ""), client_cfg)
         pan_html = render_html_newsletter(
             pan_articles,
@@ -874,14 +917,14 @@ elif active_nav_idx == 3:
     if stats_scope == "scan":
         stats_source = articles
     else:
-        all_db = load_archived_articles(db_cfg, limit=2000)
+        all_db = load_archived_articles(active_tenant_id, db_cfg, limit=2000)
         stats_source = [a for a in all_db if _is_current_month(a)] if stats_scope == "month" else all_db
 
     if not stats_source:
         st.info(t["empty_prompt"])
     else:
         df = pd.DataFrame([a.to_dict() for a in stats_source])
-        saved_pans = load_panoramas(db_cfg, limit=200)
+        saved_pans = load_panoramas(active_tenant_id, db_cfg, limit=200)
         if stats_scope == "month":
             ym_iso = datetime.now().strftime("%Y-%m")
             saved_pans = [p for p in saved_pans if str(p.get("edition_date", "")).startswith(ym_iso)]
@@ -900,10 +943,13 @@ elif active_nav_idx == 3:
                 alt.Chart(sec_df)
                 .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
                 .encode(
-                    x=alt.X("Section:N", sort="-y", axis=alt.Axis(labelAngle=-25)),
-                    y=alt.Y("Count:Q"),
+                    x=alt.X("Section:N", sort="-y", title=t["axis_section"], axis=alt.Axis(labelAngle=-25)),
+                    y=alt.Y("Count:Q", title=t["axis_count"]),
                     color=alt.Color("Section:N", scale=alt.Scale(scheme="tableau10"), legend=None),
-                    tooltip=["Section", "Count"],
+                    tooltip=[
+                        alt.Tooltip("Section:N", title=t["axis_section"]),
+                        alt.Tooltip("Count:Q", title=t["axis_count"]),
+                    ],
                 )
                 .properties(height=300)
             )
@@ -916,56 +962,125 @@ elif active_nav_idx == 3:
                 alt.Chart(med_df)
                 .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
                 .encode(
-                    x=alt.X("Media:N", sort="-y", axis=alt.Axis(labelAngle=0)),
-                    y=alt.Y("Count:Q"),
+                    x=alt.X("Media:N", sort="-y", title=t["axis_media"], axis=alt.Axis(labelAngle=0)),
+                    y=alt.Y("Count:Q", title=t["axis_count"]),
                     color=alt.Color("Media:N", scale=alt.Scale(scheme="set2"), legend=None),
-                    tooltip=["Media", "Count"],
+                    tooltip=[
+                        alt.Tooltip("Media:N", title=t["axis_media"]),
+                        alt.Tooltip("Count:Q", title=t["axis_count"]),
+                    ],
                 )
                 .properties(height=300)
             )
             st.altair_chart(med_chart, use_container_width=True)
 
-        c3, c4 = st.columns(2)
-        with c3:
-            st.markdown(f"**{t['by_sentiment']}**")
-            sent_series = df["sentiment"].replace({"Critique": "Négatif"})
-            sent_df = sent_series.value_counts().reset_index()
-            sent_df.columns = ["Tone", "Count"]
-            sent_chart = (
-                alt.Chart(sent_df)
-                .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+        # --- Row 2: Sentiment Trend Over Time (Full-width Line Graph) ---
+        st.markdown(f"**{t['sentiment_trend']}**")
+        if "saved_trend_gran" not in st.session_state:
+            st.session_state["saved_trend_gran"] = "day"
+        trend_gran = st.radio(
+            t["trend_granularity"],
+            options=["day", "week"],
+            index=0 if st.session_state["saved_trend_gran"] == "day" else 1,
+            key=f"trend_gran_{ui_lang}",
+            horizontal=True,
+            format_func=lambda g: t["trend_daily"] if g == "day" else t["trend_weekly"],
+        )
+        st.session_state["saved_trend_gran"] = trend_gran
+
+        def _parse_art_date(row) -> str:
+            for raw in (row.get("published_at"), row.get("fetched_at")):
+                s = (raw or "").strip()
+                if not s:
+                    continue
+                try:
+                    dt = parsedate_to_datetime(s)
+                    return dt.strftime("%Y-%m-%d")
+                except Exception:
+                    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+                        return s[:10]
+            return ""
+
+        trend_df = df.copy()
+        trend_df["Tone"] = trend_df["sentiment"].replace({"Critique": "Négatif"})
+        trend_df["Day"] = trend_df.apply(_parse_art_date, axis=1)
+        trend_df = trend_df[trend_df["Day"] != ""]
+        if not trend_df.empty:
+            trend_df["dt"] = pd.to_datetime(trend_df["Day"], errors="coerce")
+            trend_df = trend_df.dropna(subset=["dt"])
+            if trend_gran == "week":
+                periods = trend_df["dt"].dt.to_period("W")
+                trend_df["PeriodSort"] = periods.apply(lambda r: r.start_time.strftime("%Y-%m-%d"))
+                trend_df["Period"] = periods.apply(
+                    lambda r: f"{r.start_time.strftime('%b %d')} – {r.end_time.strftime('%b %d')} ({r.end_time.strftime('%Y')})"
+                )
+            else:
+                trend_df["PeriodSort"] = trend_df["dt"].dt.strftime("%Y-%m-%d")
+                trend_df["Period"] = trend_df["PeriodSort"]
+
+            period_order = (
+                trend_df[["PeriodSort", "Period"]]
+                .drop_duplicates()
+                .sort_values("PeriodSort")["Period"]
+                .tolist()
+            )
+            all_tones = ["Positif", "Neutre", "Négatif"]
+            full_idx = pd.MultiIndex.from_product([period_order, all_tones], names=["Period", "Tone"])
+            agg_df = (
+                trend_df.groupby(["Period", "Tone"])
+                .size()
+                .reindex(full_idx, fill_value=0)
+                .reset_index(name="Count")
+            )
+            trend_chart = (
+                alt.Chart(agg_df)
+                .mark_line(point=alt.OverlayMarkDef(size=70), strokeWidth=3)
                 .encode(
-                    x=alt.X("Tone:N", sort=["Positif", "Neutre", "Négatif"], axis=alt.Axis(labelAngle=0)),
-                    y=alt.Y("Count:Q"),
+                    x=alt.X(
+                        "Period:O",
+                        sort=period_order,
+                        title=t["axis_date"],
+                        axis=alt.Axis(labelAngle=0 if trend_gran == "week" else -20, labelLimit=300),
+                    ),
+                    y=alt.Y("Count:Q", title=t["axis_count"]),
                     color=alt.Color(
                         "Tone:N",
+                        title=t["axis_tone"],
+                        sort=all_tones,
                         scale=alt.Scale(
-                            domain=["Positif", "Neutre", "Négatif"],
+                            domain=all_tones,
                             range=["#16A34A", "#EAB308", "#DC2626"],
                         ),
-                        legend=None,
                     ),
-                    tooltip=["Tone", "Count"],
+                    tooltip=[
+                        alt.Tooltip("Period:O", title=t["axis_date"]),
+                        alt.Tooltip("Tone:N", title=t["axis_tone"]),
+                        alt.Tooltip("Count:Q", title=t["axis_count"]),
+                    ],
                 )
-                .properties(height=300)
+                .properties(height=320)
             )
-            st.altair_chart(sent_chart, use_container_width=True)
-        with c4:
-            st.markdown(f"**{t['top_sources']}**")
-            src_df = df["source"].value_counts().head(10).reset_index()
-            src_df.columns = ["Source", "Count"]
-            src_chart = (
-                alt.Chart(src_df)
-                .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
-                .encode(
-                    y=alt.Y("Source:N", sort="-x"),
-                    x=alt.X("Count:Q"),
-                    color=alt.Color("Source:N", scale=alt.Scale(scheme="category20"), legend=None),
-                    tooltip=["Source", "Count"],
-                )
-                .properties(height=300)
+            st.altair_chart(trend_chart, use_container_width=True)
+
+        # --- Row 3: Top Media Sources (Full-width Bar Chart) ---
+        st.markdown(f"**{t['top_sources']}**")
+        src_df = df["source"].value_counts().head(10).reset_index()
+        src_df.columns = ["Source", "Count"]
+        src_chart = (
+            alt.Chart(src_df)
+            .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+            .encode(
+                y=alt.Y("Source:N", sort="-x", title=t["axis_source"]),
+                x=alt.X("Count:Q", title=t["axis_count"]),
+                color=alt.Color("Source:N", scale=alt.Scale(scheme="category20"), legend=None),
+                tooltip=[
+                    alt.Tooltip("Source:N", title=t["axis_source"]),
+                    alt.Tooltip("Count:Q", title=t["axis_count"]),
+                ],
             )
-            st.altair_chart(src_chart, use_container_width=True)
+            .properties(height=320)
+        )
+        st.altair_chart(src_chart, use_container_width=True)
 
         stats_xlsx = export_excel_bytes(stats_source, anomalies)
         st.download_button(
